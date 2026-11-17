@@ -3437,8 +3437,16 @@ function configuredMcpExecutionTimeoutMs() {
 
 function configuredMcpExecutionTimeoutMsForTool(toolName) {
   const configuredTimeoutMs = configuredMcpExecutionTimeoutMs();
+  const preflightTimeoutMs = toolName === 'graymatter_invariant_preflight'
+    ? parsePositiveInteger(process.env.GRAYMATTER_INVARIANT_PREFLIGHT_TIMEOUT_MS)
+    : null;
   if (parsePositiveInteger(process.env.GRAYMATTER_MCP_EXECUTION_TIMEOUT_MS)) {
-    return configuredTimeoutMs;
+    return preflightTimeoutMs ? Math.min(configuredTimeoutMs, preflightTimeoutMs) : configuredTimeoutMs;
+  }
+  if (toolName === 'graymatter_invariant_preflight') {
+    // The existing scan has a 60-second budget after status retrieval. Give it
+    // one bounded total deadline, while explicit operator ceilings still win.
+    return preflightTimeoutMs || Math.max(configuredTimeoutMs, 90000);
   }
   if (toolName === 'context_compile') {
     return Math.max(
@@ -3450,7 +3458,10 @@ function configuredMcpExecutionTimeoutMsForTool(toolName) {
 }
 
 function configuredMcpEnvelopeTimeoutMs() {
-  return configuredMcpExecutionTimeoutMsForTool('context_compile');
+  return Math.max(
+    configuredMcpExecutionTimeoutMsForTool('context_compile'),
+    configuredMcpExecutionTimeoutMsForTool('graymatter_invariant_preflight')
+  );
 }
 
 function configuredMcpMaxRequestBytes() {

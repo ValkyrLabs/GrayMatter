@@ -2,7 +2,7 @@
   "name": "graymatter-memory",
   "displayName": "Valkyr GrayMatter",
   "description": "Durable memory and context for VS Code agents. Hosted GrayMatter by default, or local Lite without signup.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "ValkyrLabsInc",
   "author": "Valkyr Labs Inc.",
   "license": "AGPL-3.0-only",
@@ -127,7 +127,7 @@
     "test": "node --test test/*.test.cjs",
     "vscode:prepublish": "npm run build",
     "package:vsix": "node scripts/package.cjs",
-    "release:check": "npm run check && npm test && npm run package:vsix",
+    "release:check": "npm run build && npm run check && npm test && npm run package:vsix",
     "test:native": "node test/native/run.cjs"
   },
   "devDependencies": {

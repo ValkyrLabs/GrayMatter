@@ -115,3 +115,34 @@ test('parallel reads stay bounded, preserve page order, and discard speculative 
   assert.equal(thor_result.coverage.requestedPages, 4);
   assert.deepEqual(thor_result.entries.map(thor_entry => thor_entry.id), ['page-0', 'page-1']);
 });
+
+test('later page diagnostics distinguish failure categories without exposing upstream data', async t => {
+  const cases = [
+    ['execution_deadline', () => { throw Object.assign(new Error('private upstream detail'), {
+      status: 504, payload: { code: 'GRAYMATTER_EXECUTION_DEADLINE_EXHAUSTED',
+        executionLimits: { configuredTimeoutMs: 30000, remainingMs: 0, token: 'private upstream detail' } }
+    }); }],
+    ['request_timeout', () => { throw Object.assign(new Error('private upstream detail'), {
+      status: 504, payload: { code: 'GRAYMATTER_REQUEST_TIMEOUT' }
+    }); }],
+    ['http_error', () => { throw Object.assign(new Error('private upstream detail'), { status: 503 }); }],
+    ['transport_error', () => { throw new TypeError('private upstream detail'); }],
+    ['invalid_page', () => ({ unexpected: 'private upstream detail' })]
+  ];
+  for (const [category, fail] of cases) {
+    await t.test(category, async () => {
+      const result = await scanMemoryEntries(async endpoint => {
+        const page = Number(new URL(endpoint, 'https://test/').searchParams.get('page'));
+        if (page >= 4) return fail();
+        return Array.from({ length: 100 }, (_, i) => ({ id: `entry-${page * 100 + i}` }));
+      });
+      assert.equal(result.coverage.complete, false);
+      assert.equal(result.coverage.reason, 'page_failed');
+      assert.equal(result.coverage.pages, 4);
+      assert.equal(result.coverage.scanned, 400);
+      assert.equal(result.coverage.failure.page, 4);
+      assert.equal(result.coverage.failure.category, category);
+      assert.doesNotMatch(JSON.stringify(result.coverage), /private upstream detail|token|message|payload/);
+    });
+  }
+});

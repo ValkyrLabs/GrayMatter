@@ -8,35 +8,50 @@ const { gzipSync } = require('node:zlib');
   const root = path.resolve(__dirname,'..'), gray = process.env.GRAYMATTER_RUNTIME_SOURCE || path.resolve(root,'..');
   const valor = process.env.GRAYMATTER_VALORIDE_SOURCE || path.resolve(root,'../../ValorIDE');
   const runtime = path.join(root,'runtime'); await fs.rm(runtime,{recursive:true,force:true}); await fs.mkdir(runtime);
-  if (await fs.stat(path.join(gray,'.git')).catch(()=>undefined)) {
+  const portablePaths = ['scripts','mcp-server/index.js','mcp-server/package.json','mcp-server/lib'];
+  const hasGit = Boolean(await fs.stat(path.join(gray,'.git')).catch(()=>undefined));
+  const snapshot = hasGit ? execFileSync('git',['rev-parse','HEAD'],{cwd:gray,encoding:'utf8'}).trim() : 'reviewed source archive';
+  if (hasGit) {
     const tar = path.join(root,'runtime-source.tar');
-    execFileSync('git',['archive','--output',tar,'HEAD','scripts','mcp-server/index.js','mcp-server/lib'],{cwd:gray,timeout:30000});
-    execFileSync('/usr/bin/tar',['-xf',tar,'-C',runtime]); await fs.rm(tar);
+    try {
+      execFileSync('git',['archive','--output',tar,snapshot,...portablePaths],{cwd:gray,timeout:30000});
+      execFileSync('/usr/bin/tar',['-xf',tar,'-C',runtime]);
+    } finally { await fs.rm(tar,{force:true}); }
   } else {
     // A source-review archive can supply the exact portable source snapshot without Git metadata.
-    for (const relative of ['scripts','mcp-server/lib']) await fs.cp(path.join(gray,relative),path.join(runtime,relative),{recursive:true});
-    await fs.writeFile(path.join(runtime,'mcp-server/index.js'),await fs.readFile(path.join(gray,'mcp-server/index.js')));
-  }
-  // All pre-existing authored runtime changes plus these task fixes are reused verbatim.
-  for (const relative of ['scripts/gm-auth.mjs','scripts/gm-connection.mjs','scripts/gm-mcp-launcher.mjs','scripts/gm-macos-signin.js','scripts/gm-windows-credential.ps1','scripts/graymatter_api.sh','mcp-server/index.js']) {
-    const source=path.join(gray,relative), target=path.join(runtime,relative);
-    await fs.writeFile(target,await fs.readFile(source)); await fs.chmod(target,(await fs.stat(source)).mode & 0o777);
+    for (const relative of portablePaths) {
+      const target = path.join(runtime,relative);
+      await fs.mkdir(path.dirname(target),{recursive:true});
+      await fs.cp(path.join(gray,relative),target,{recursive:true});
+    }
   }
   // The existing source builder runs from private extension storage, with private toolchains as needed.
   const payload=path.join(root,'lite-source.tar.gz');
   const sourceTar=path.join(root,'lite-source.tar');
   const tarOptions={timeout:30000,env:{...process.env,COPYFILE_DISABLE:'1'}};
   try {
-    execFileSync('/usr/bin/tar',['-cf',sourceTar,'--exclude=.git','--exclude=node_modules','--exclude=target','--exclude=.vaix','--exclude=.graymatter','--exclude=.graymatter-lite','--exclude=.run-*','--exclude=.tmp-*','--exclude=tmp','--exclude=dist','--exclude=output','--exclude=*.skill','--exclude=admin.env','--exclude=.DS_Store','--exclude=._*','--exclude=.env*','--exclude=vscode-extension','--exclude=artifacts','--exclude=logs','--exclude=tools','--exclude=chatgpt-app-submission.json','--exclude=.agents','--exclude=.codex','--exclude=.aws','--exclude=*.vsix','-C',gray,'.'],tarOptions);
-    // Mandatory Lite self-tests need this public catalog. Keep all other agent state excluded.
-    const catalog='.agents/plugins/marketplace.json';
-    await fs.access(path.join(gray,catalog));
-    execFileSync('/usr/bin/tar',['-rf',sourceTar,'-C',gray,catalog],tarOptions);
+    if (hasGit) {
+      // Package the same committed snapshot as the embedded MCP runtime. Do not
+      // sweep up untracked local databases, credentials, or draft artifacts.
+      execFileSync('git',['archive','--output',sourceTar,snapshot,'--','.',
+        ':(exclude)vscode-extension',':(exclude)artifacts',':(exclude)logs',
+        ':(exclude)chatgpt-app-submission.json',':(exclude).codex',':(exclude).aws',
+        ':(exclude,glob)**/target/**',':(exclude,glob)**/node_modules/**',
+        ':(exclude,glob)**/*.jar',':(exclude,glob)**/*.skill',':(exclude,glob).run-*/**',
+        ':(exclude,glob)**/.env*',':(exclude,glob)**/admin.env'
+      ],{cwd:gray,...tarOptions});
+    } else {
+      execFileSync('/usr/bin/tar',['-cf',sourceTar,'--exclude=.git','--exclude=node_modules','--exclude=target','--exclude=.vaix','--exclude=.graymatter','--exclude=.graymatter-lite','--exclude=.run-*','--exclude=.tmp-*','--exclude=tmp','--exclude=dist','--exclude=output','--exclude=*.skill','--exclude=admin.env','--exclude=.DS_Store','--exclude=._*','--exclude=.env*','--exclude=vscode-extension','--exclude=artifacts','--exclude=logs','--exclude=chatgpt-app-submission.json','--exclude=.agents','--exclude=.codex','--exclude=.aws','--exclude=*.vsix','-C',gray,'.'],tarOptions);
+      // Mandatory Lite self-tests need this public catalog.
+      const catalog='.agents/plugins/marketplace.json';
+      await fs.access(path.join(gray,catalog));
+      execFileSync('/usr/bin/tar',['-rf',sourceTar,'-C',gray,catalog],tarOptions);
+    }
     await fs.writeFile(payload,gzipSync(await fs.readFile(sourceTar)));
   } finally { await fs.rm(sourceTar,{force:true}); }
   const payloadBytes=await fs.readFile(payload);
   if(payloadBytes.length>32*1024*1024)throw new Error('Lite source exceeds the supported 32 MiB limit. Remove generated artifacts from the source payload before packaging.');
-  await fs.writeFile(path.join(root,'lite-source.json'),JSON.stringify({version:1,sha256:createHash('sha256').update(payloadBytes).digest('hex'),sizeBytes:payloadBytes.length,license:'AGPL-3.0-only',source:'GrayMatter source snapshot with preserved existing work and verified onboarding fixes'},null,2)+'\n');
+  await fs.writeFile(path.join(root,'lite-source.json'),JSON.stringify({version:1,sha256:createHash('sha256').update(payloadBytes).digest('hex'),sizeBytes:payloadBytes.length,license:'AGPL-3.0-only',source:snapshot},null,2)+'\n');
   const shared = path.join(root,'shared'); await fs.mkdir(shared,{recursive:true});
   await esbuild.build({stdin:{contents:`export { connectLocalGrayMatterCommand } from ${JSON.stringify(path.join(valor,'src/commands/graymatter/localGrayMatterCommand.ts'))};`,resolveDir:valor,loader:'ts'},outfile:path.join(shared,'onboarding.cjs'),bundle:true,platform:'node',format:'cjs',external:['vscode'],tsconfig:path.join(valor,'tsconfig.json'),metafile:true}).then(async result=>{
     const inputs=Object.keys(result.metafile.inputs); if(inputs.some(file=>file.endsWith('/McpHub.ts')))throw new Error('Unexpected ValorIDE runtime coupling');

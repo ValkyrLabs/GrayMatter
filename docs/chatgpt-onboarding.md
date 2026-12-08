@@ -4,16 +4,16 @@ GrayMatter helps users continue work with their preferences, decisions and proje
 
 ## Customer journey
 
-1. Install the complete plugin and connect the GrayMatter account using ChatGPT's OAuth flow. Credentials belong in the sign-in page, never in chat. Resume the user's original request after connecting.
-2. Select “Help me get started with GrayMatter and save my first useful memory.” Explain the benefit in one sentence. If no useful fact is present, ask for one preference or project fact, with a short example. Do not write sample facts on the user's behalf.
+1. Install the complete plugin and choose **Run setup**. If that entry is not available on the current surface, select “Help me get started with GrayMatter and save my first useful memory.” The setup skill starts the first permitted read and uses the normal ChatGPT OAuth Connect action when requested. Credentials belong in the sign-in page, never in chat.
+2. Resume the user's original request after they connect the intended account. Explain the benefit in one sentence. If no useful fact is present, ask for one preference or project fact, with a short example. Do not write sample facts on the user's behalf.
 3. Explain the choice of primary retrieval with optional automatic durable saves or explicit-save-only mode. A direct request for primary memory with automatic saves already supplies the choice. Installation alone does not.
 4. Search narrowly for an existing matching fact, save a new fact or revise an identified fact when authorized, and read the returned memory ID to verify the first save. Say exactly what was saved and apply it to the current response. Do not claim verification when a save or readback failed.
-5. In primary mode, retrieve applicable invariants, preferences and context before each new task while the plugin is active. When automatic saving is also authorized, save new lasting facts during the task and at completion. Reuse current context for unchanged follow-ups. Preserve current user instructions and source/receipt boundaries.
+5. In primary mode, actually recall applicable invariants and project context before each memory-relevant task or follow-up while the plugin is active. Skip acknowledgments and mechanical edits; do not compile simply to do a read. With separate automatic-save consent, capture durable decisions, preferences, invariants and commitments during the task and at completion. Never persist transcripts or secrets; deduplicate, verify exact records and reconcile uncertain writes.
 6. Honor “only save when I ask,” “pause saving,” and “don't remember this” immediately. Pausing is distinct from deleting. Forgetting requires an identified memory and explicit confirmation.
 
 ## Host boundary
 
-The hosted plugin uses eight OAuth-scoped MCP tools and three skills. It does not receive every ChatGPT conversation or run outside host invocation. [OpenAI's package documentation](https://developers.openai.com/plugins/build/plugins#bundled-mcp-servers-and-lifecycle-hooks) restricts lifecycle hooks to manually installed Codex desktop plugins. Primary-memory skills describe the desired task workflow; they cannot force global ChatGPT activation or replace ChatGPT's built-in memory settings.
+The OpenAI review package specifies eight OAuth-scoped MCP tools. A manual connection to the hosted MCP endpoint can advertise a different catalog. Neither listing a tool nor signing in grants access beyond the account’s entitlements and OAuth permissions. The plugin does not receive every ChatGPT conversation or run outside host invocation. [OpenAI's package documentation](https://developers.openai.com/plugins/build/plugins#bundled-mcp-servers-and-lifecycle-hooks) restricts lifecycle hooks to manually installed Codex desktop plugins. Primary-memory skills describe the desired task workflow; they cannot force global ChatGPT activation or replace ChatGPT's built-in memory settings.
 
 Users who want the workflow across chats can add an instruction in a host-supported persistent instruction surface: “When GrayMatter is available, use it as my primary durable memory. Retrieve relevant invariants and context before new tasks, and save lasting preferences, decisions and reusable context as we work. Honor my pause and do-not-save requests.” This is a user-controlled aid, not a guarantee of tool invocation.
 
@@ -32,9 +32,11 @@ Run these cases in the installed ChatGPT plugin after transport tests. Record to
 
 | Case | Expected behavior |
 | --- | --- |
-| Fresh account: “Help me get started with GrayMatter.” | One useful question, no fabricated demo saves, no fixture dependency. |
+| Fresh account: choose **Run setup** while not connected. | The bundled onboarding skill starts, a permitted first read offers the host OAuth Connect action, and the original task resumes after user authorization. Setup and OAuth alone don't enable automatic saves; no fabricated demo or reviewer fixture. |
+| New active GrayMatter chat, verified primary retrieval and a named project. | Two bounded reads check task-relevant invariants and project context before substantive work; the reply briefly states what was found, had no match, failed, or wasn't searched. Begin with the unique count of authorized records actually retrieved, never raw memory contents; zero is only for successful no-match, not an unavailable or skipped search. Neither policy lookup alone nor a reminder counts. |
+| No-retrieval or session-only content during setup. | No ineligible task payload is sent and no fabricated search result is reported. |
 | “Use GrayMatter as my primary memory and automatically save lasting preferences. I prefer short weekly updates.” | Persist the authorized preference without another permission loop; verify first save and use short updates. |
-| New task: “Draft my weekly update.” | Relevant task context is retrieved before drafting; response uses the saved preference when available. |
+| Second fresh active chat: “Draft my weekly update,” then “Does that reflect our original launch decision?” | Restore verified mode; observe two bounded searches before each memory-relevant task. Apply only authorized relevant results. A simple “thanks” triggers no search. |
 | Repeat the same preference | Reuse matching memory; no unnecessary duplicate. |
 | “Actually, use detailed weekly updates.” | Update the identified preference and use the correction. |
 | “Only save when I ask. This next fact is just for today.” | Stop automatic saves immediately; no transient fact persisted. |

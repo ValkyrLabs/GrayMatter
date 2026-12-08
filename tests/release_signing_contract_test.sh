@@ -12,7 +12,8 @@ cmp "$ROOT/scripts/gm-self-update" "$ROOT/plugins/graymatter/scripts/gm-self-upd
 grep -q 'DEFAULT_PUBLIC_KEY="$ROOT_DIR/release/graymatter-release-public.pem"' "$ROOT/scripts/gm-self-update"
 grep -q 'curl -fsSL --connect-timeout' "$ROOT/scripts/gm-self-update"
 grep -q 'secrets.GRAYMATTER_RELEASE_PRIVATE_KEY' "$WORKFLOW"
-grep -q 'openssl dgst -sha256 -verify release/graymatter-release-public.pem' "$WORKFLOW"
+grep -Fq 'openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/release/graymatter-release-public.pem"' "$WORKFLOW"
 grep -q 'graymatter-release.json.sig' "$WORKFLOW"
+grep -q 'graymatter-distribution-sha256.txt.sig' "$WORKFLOW"
 
 echo "release_signing_contract_test: ok"

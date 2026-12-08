@@ -1,0 +1,12 @@
+{
+  "name": "graymatter-browser-auth-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test --project=public",
+    "test:isolated": "playwright test --project=isolated"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

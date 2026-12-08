@@ -61,6 +61,44 @@ class HostedPackageTest(unittest.TestCase):
             self.assertEqual(self.files[relative],
                              (ROOT / 'plugins' / 'graymatter' / relative).read_bytes())
 
+    def test_run_setup_resolves_one_packaged_skill_and_rejects_hooks(self):
+        metadata = self.manifest['extensions']['com.openai']
+        target = './skills/graymatter-onboarding/SKILL.md'
+        self.assertEqual(metadata.get('onboardingSkill'), target)
+        skill = self.files[target[2:]].decode('utf-8')
+        self.assertIn('## Bounded first-task recall', skill)
+        self.assertIn('two bounded read-only `memory_search` calls', skill)
+        for outcome in ('Not searched', 'Unavailable', 'No matches', 'Found'):
+            self.assertIn(outcome, skill)
+        context = self.files['skills/graymatter-context/SKILL.md'].decode('utf-8')
+        self.assertIn('## Read-only ChatGPT recall', context)
+        self.assertIn('every substantive task or follow-up', context)
+        self.assertIn('two bounded `memory_search` calls', context)
+        for hosted_skill in (skill, context):
+            self.assertIn('deduplicated by returned memory ID', hosted_skill)
+            self.assertIn('Do not show raw memory contents in the status.', hosted_skill)
+            self.assertIn('do not report zero as a search result', hosted_skill)
+        memory = self.files['skills/graymatter-memory/SKILL.md'].decode('utf-8')
+        self.assertIn("only under the user's automatic-saving choice", memory)
+        self.assertIn('never store full transcripts, credentials, secrets', memory)
+        self.assertIn('Do not create duplicates by replaying an uncertain write.', memory)
+        self.assertNotIn('hooks', metadata)
+        for value in (None, '../skills/graymatter-onboarding/SKILL.md',
+                      './skills/graymatter-memory/SKILL.md'):
+            with self.subTest(value=value):
+                invalid = copy.deepcopy(self.manifest)
+                invalid['extensions']['com.openai']['onboardingSkill'] = value
+                with self.assertRaisesRegex(ValueError, 'onboarding skill'):
+                    builder.validate(invalid, self.mcp, self.files)
+        invalid = copy.deepcopy(self.manifest)
+        invalid['extensions']['com.openai']['hooks'] = './hooks/hooks.json'
+        with self.assertRaisesRegex(ValueError, 'hooks cannot enter'):
+            builder.validate(invalid, self.mcp, self.files)
+        missing = dict(self.files)
+        missing.pop(target[2:])
+        with self.assertRaisesRegex(ValueError, 'onboarding skill'):
+            builder.validate(self.manifest, self.mcp, missing)
+
     def test_listing_limits_and_component_omissions_fail(self):
         invalid = copy.deepcopy(self.manifest)
         invalid['interface']['shortDescription'] = 'x' * 31

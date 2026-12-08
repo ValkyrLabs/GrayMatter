@@ -18,6 +18,37 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate exact shipping surfaces
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          tests/release_surfaces_test.sh
+          node --test mcp-server/test/*.test.js tests/packaged_mcp_runtime.test.mjs tests/claude_plugin_package.test.mjs tests/mcp-registry.test.mjs tests/documented_memory_controls.test.cjs
+          python3 tests/openai_hosted_submission_test.py
+
+      - name: Build client packages from this commit
+        run: |
+          set -euo pipefail
+          version="$(jq -er '.version' plugins/graymatter/.codex-plugin/plugin.json)"
+          core_version="${version%%+*}"
+          test "$(jq -er '.version' mcp-server/package.json)" = "$core_version"
+          test "$(jq -er '.version' openai-app/hosted-submission/.codex-plugin/plugin.json)" = "$core_version"
+          test "$(jq -er '.version' claude-plugin/.claude-plugin/plugin.json)" = "$core_version"
+          dist="$RUNNER_TEMP/graymatter-dist"
+          mkdir "$dist"
+          git archive --format=tar "$GITHUB_SHA:plugins" graymatter | gzip -n > "$dist/graymatter-${version}.tar.gz"
+          python3 scripts/package-openai-submission.py --output "$dist/graymatter-chatgpt-${core_version}.zip"
+          bundle="$(mktemp -d "$RUNNER_TEMP/graymatter-claude.XXXXXXXX")"
+          node scripts/package-claude-plugin.mjs --out "$bundle"
+          (cd "$bundle" && zip -q -r "$dist/graymatter-claude-${core_version}.zip" .)
+          GRAYMATTER_PACKAGE_OUT="$dist/graymatter-${version}.skill" scripts/package-graymatter
+
       - name: Build and verify signed release assets
         env:
           RELEASE_TAG: ${{ inputs.tag }}
@@ -38,13 +69,13 @@ jobs:
 
           private_key="$RUNNER_TEMP/graymatter-release-private.pem"
           derived_public="$RUNNER_TEMP/graymatter-release-derived-public.pem"
-          printf '%s' "$RELEASE_PRIVATE_KEY" > "$private_key"
-          chmod 600 "$private_key"
+          trap 'rm -f "$private_key"' EXIT
+          (umask 077; printf '%s' "$RELEASE_PRIVATE_KEY" > "$private_key")
           openssl pkey -in "$private_key" -pubout -out "$derived_public" 2>/dev/null
-          cmp "$derived_public" release/graymatter-release-public.pem
+          cmp "$derived_public" "$GITHUB_WORKSPACE/release/graymatter-release-public.pem"
 
+          cd "$RUNNER_TEMP/graymatter-dist"
           artifact="graymatter-${version}.tar.gz"
-          tar -czf "$artifact" -C plugins graymatter
           artifact_sha="$(sha256sum "$artifact" | awk '{print $1}')"
           artifact_url="https://github.com/${REPOSITORY}/releases/download/${RELEASE_TAG}/${artifact}"
           artifact_signature_url="${artifact_url}.sig"
@@ -54,10 +85,15 @@ jobs:
             > graymatter-release.json
           openssl dgst -sha256 -sign "$private_key" -out graymatter-release.json.sig graymatter-release.json
           openssl dgst -sha256 -sign "$private_key" -out "${artifact}.sig" "$artifact"
-          openssl dgst -sha256 -verify release/graymatter-release-public.pem \
+          sha256sum "$artifact" graymatter-*.zip "graymatter-${version}.skill" > graymatter-distribution-sha256.txt
+          openssl dgst -sha256 -sign "$private_key" -out graymatter-distribution-sha256.txt.sig graymatter-distribution-sha256.txt
+          openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/release/graymatter-release-public.pem" \
             -signature graymatter-release.json.sig graymatter-release.json
-          openssl dgst -sha256 -verify release/graymatter-release-public.pem \
+          openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/release/graymatter-release-public.pem" \
             -signature "${artifact}.sig" "$artifact"
+          openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/release/graymatter-release-public.pem" \
+            -signature graymatter-distribution-sha256.txt.sig graymatter-distribution-sha256.txt
+          sha256sum -c graymatter-distribution-sha256.txt
 
       - name: Publish GitHub release
         env:
@@ -67,13 +103,19 @@ jobs:
           set -euo pipefail
           version="$(jq -r '.version' plugins/graymatter/.codex-plugin/plugin.json)"
           artifact="graymatter-${version}.tar.gz"
+          cd "$RUNNER_TEMP/graymatter-dist"
           gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "GrayMatter ${version}" \
             --generate-notes \
             --latest \
             graymatter-release.json \
             graymatter-release.json.sig \
+            graymatter-distribution-sha256.txt \
+            graymatter-distribution-sha256.txt.sig \
+            graymatter-*.zip \
+            "graymatter-${version}.skill" \
             "$artifact" \
             "${artifact}.sig" \
-            release/graymatter-release-public.pem
+            "$GITHUB_WORKSPACE/release/graymatter-release-public.pem"

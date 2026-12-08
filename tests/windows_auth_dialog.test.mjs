@@ -11,6 +11,9 @@ import { randomUUID } from 'node:crypto';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const driver = join(root, 'tests/windows_auth_ui_driver.ps1');
 const windows = process.platform === 'win32';
+const packageRoot = process.env.GRAYMATTER_WINDOWS_SIGNIN_PACKAGE_ROOT
+  ? resolve(process.env.GRAYMATTER_WINDOWS_SIGNIN_PACKAGE_ROOT)
+  : join(root, 'plugins/graymatter');
 const psArgs = file => ['-NoLogo', '-NoProfile', file === driver ? '-Mta' : '-Sta', '-ExecutionPolicy', 'Bypass', '-File', file];
 function run(command, args, options = {}) {
   const child = spawn(command, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...options });
@@ -30,10 +33,13 @@ function helper(file, args, input = '') {
   return result.stdout.trim();
 }
 test('Windows dialog source and packaged helper remain identical', () => {
-  assert.equal(readFileSync(join(root, 'scripts/gm-windows-credential.ps1'), 'utf8'), readFileSync(join(root, 'plugins/graymatter/scripts/gm-windows-credential.ps1'), 'utf8'));
+  for (const file of ['gm-auth.mjs', 'gm-windows-credential.ps1']) {
+    const normalized = directory => readFileSync(join(directory, 'scripts', file), 'utf8').replaceAll('\r\n', '\n');
+    assert.equal(normalized(root), normalized(packageRoot), file);
+  }
 });
-for (const source of ['.', 'plugins/graymatter']) {
-  const helperFile = join(root, source, 'scripts/gm-windows-credential.ps1');
+for (const [source, runtime] of [['checkout', root], ['shipping archive', packageRoot]]) {
+  const helperFile = join(runtime, 'scripts/gm-windows-credential.ps1');
   test(`${source}: real Windows controls fit at simulated 100/150/200% layout scale`, { skip: !windows, timeout: 120000 }, t => {
     for (const scale of [100, 150, 200]) {
       const result = JSON.parse(helper(helperFile, ['-Action', 'Prompt', '-InspectLayout', '-LayoutScale', String(scale)]));
@@ -48,7 +54,10 @@ for (const source of ['.', 'plugins/graymatter']) {
   });
   test(`${source}: shipped gm-auth renders, cancels safely, and signs in to loopback`, { skip: !windows, timeout: 180000 }, async t => {
     const desktop = JSON.parse(helper(driver, ['-Mode', 'Desktop']));
-    if (desktop.status === 'unavailable') { t.skip(desktop.reason); return; }
+    if (desktop.status === 'unavailable') {
+      if (process.env.GRAYMATTER_REQUIRE_RENDERED_WINDOWS_SIGNIN === '1') assert.fail(desktop.reason);
+      t.skip(desktop.reason); return;
+    }
     const directory = mkdtempSync(join(tmpdir(), 'graymatter-windows-ui-'));
     const service = `GRAYMATTER_UI_TEST_${randomUUID()}`;
     const username = 'synthetic-dialog-user';
@@ -75,7 +84,7 @@ for (const source of ['.', 'plugins/graymatter']) {
     let automation;
     try {
       for (const mode of ['Cancel', 'SignIn']) {
-        auth = run(process.execPath, [join(root, source, 'scripts/gm-auth.mjs'), 'keychain'], { env: environment });
+        auth = run(process.execPath, [join(runtime, 'scripts/gm-auth.mjs'), 'keychain'], { env: environment });
         auth.child.stdin.end();
         automation = run('powershell.exe', [...psArgs(driver), '-Mode', mode, '-AuthProcessId', String(auth.child.pid)]);
         automation.child.stdin.end(JSON.stringify({ username, password }));
@@ -84,9 +93,11 @@ for (const source of ['.', 'plugins/graymatter']) {
           const redact = value => value.replaceAll(password, '[redacted]').replaceAll(session, '[redacted]').slice(-6000);
           t.diagnostic(JSON.stringify({ authExit: auth.child.exitCode, authError: redact(auth.stderr()), automation: result.stdout.trim(), driverError: redact(result.stderr) }));
         }
-        assert.equal(result.code, 0, 'Process-scoped Windows UI Automation failed; no credentials are included in this diagnostic');
+        assert.equal(result.code, 0, 'Process-scoped Windows dialog acceptance failed');
         const report = JSON.parse(result.stdout.trim());
         assert.equal(report.status, 'passed'); // Desktop becoming unavailable mid-test is not a pass.
+        assert.equal(report.controlsVisible && report.passwordMasked && report.rendered && report.processScoped, true);
+        assert.ok(report.deviceDpi > 0);
         t.diagnostic(JSON.stringify(report));
         const signedIn = await auth.done;
         assert.equal(signedIn.stdout, '', 'Keychain sign-in must not emit credentials on stdout');
@@ -104,6 +115,12 @@ for (const source of ['.', 'plugins/graymatter']) {
           assert.equal(helper(helperFile, ['-Action', 'Read', '-Target', targets[3]]), '', 'The password must not be stored');
           const profile = JSON.parse(readFileSync(join(directory, 'profiles.json'), 'utf8'));
           assert.ok(Object.values(profile.profiles).some(value => value.apiBase === apiBase && value.username === username), 'Sign-in must persist the same connected instance/account');
+          const reconnect = run(process.execPath, [join(runtime, 'scripts/gm-auth.mjs'), 'read-token'], { env: environment });
+          reconnect.child.stdin.end();
+          const reused = await reconnect.done;
+          assert.equal(reused.code, 0);
+          assert.ok(reused.stdout.trim() === session, 'A new launcher process must reuse the same bound session');
+          assert.equal(requests.length, 1, 'Session reuse must not perform a new login');
         }
       }
     } finally {

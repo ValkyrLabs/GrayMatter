@@ -98,8 +98,9 @@ if ($thor_elements.Count -ne 4) {
     } finally { $thor_bitmap.Dispose() }
   }
   $thor_descendants = $thor_window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-  $thor_classes = @($thor_descendants | ForEach-Object { $_.Current.ClassName } | Select-Object -Unique)
-  @{ status = 'failed'; stage = 'control-readiness'; controls = $thor_states; windowClass = $thor_window.Current.ClassName; childClasses = $thor_classes; syntheticWindowCaptured = $thor_capture } | ConvertTo-Json -Depth 4 -Compress
+  # Pre-input synthetic UI labels/IDs only, never ValuePattern values.
+  $thor_children = @($thor_descendants | ForEach-Object { @{ class = $_.Current.ClassName; automationId = $_.Current.AutomationId; label = $_.Current.Name; type = $_.Current.ControlType.ProgrammaticName } })
+  @{ status = 'failed'; stage = 'control-readiness'; controls = $thor_states; windowClass = $thor_window.Current.ClassName; children = $thor_children; syntheticWindowCaptured = $thor_capture } | ConvertTo-Json -Depth 4 -Compress
   throw 'Required sign-in controls were not visible and usable within the readiness timeout.'
 }
 if (-not $thor_elements['GrayMatterPassword'].Current.IsPassword) { throw 'The password control is not masked.' }

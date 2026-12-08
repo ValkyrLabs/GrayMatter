@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const driver = join(root, 'tests/windows_auth_ui_driver.ps1');
 const windows = process.platform === 'win32';
-const psArgs = file => ['-NoLogo', '-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', file];
+const psArgs = file => ['-NoLogo', '-NoProfile', file === driver ? '-Mta' : '-Sta', '-ExecutionPolicy', 'Bypass', '-File', file];
 function run(command, args, options = {}) {
   const child = spawn(command, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...options });
   let stdout = '', stderr = '';
@@ -81,7 +81,7 @@ for (const source of ['.', 'plugins/graymatter']) {
         automation.child.stdin.end(JSON.stringify({ username, password }));
         const result = await automation.done;
         if (result.code !== 0) {
-          const redact = value => value.replaceAll(password, '[redacted]').replaceAll(session, '[redacted]').slice(-2500);
+          const redact = value => value.replaceAll(password, '[redacted]').replaceAll(session, '[redacted]').slice(-6000);
           t.diagnostic(JSON.stringify({ authExit: auth.child.exitCode, authError: redact(auth.stderr()), automation: result.stdout.trim(), driverError: redact(result.stderr) }));
         }
         assert.equal(result.code, 0, 'Process-scoped Windows UI Automation failed; no credentials are included in this diagnostic');

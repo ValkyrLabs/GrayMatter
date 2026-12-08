@@ -339,6 +339,7 @@ switch ($Action) {
       # Never interpolate exception details: they can contain user-entered data.
       $thor_safeError = 'GrayMatter could not open its sign-in controls. Close this window and retry gm-login from an interactive Windows desktop.'
       [Console]::Error.WriteLine($thor_safeError)
+      [Console]::Error.WriteLine(('GrayMatter UI diagnostic: line {0}, exception type {1}.' -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.GetType().FullName))
       try { [System.Windows.Forms.MessageBox]::Show($thor_safeError, 'GrayMatter Sign In', 'OK', 'Error') | Out-Null } catch { }
       exit 5
     } finally {

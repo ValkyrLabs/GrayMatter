@@ -57,7 +57,12 @@ def validate(manifest, mcp, files):
     require(all(isinstance(p, str) and 0 < len(p) <= 128 and '\n' not in p and '@' not in p for p in prompts), 'Invalid starter prompt')
     servers = mcp.get('mcpServers', {})
     require(set(servers) == {'graymatter'} and servers['graymatter'] == {'url': ENDPOINT}, 'Use exactly the existing production HTTPS MCP endpoint')
-    review = manifest['extensions']['com.openai']['review']
+    metadata = manifest['extensions']['com.openai']
+    require(not {'apps', 'hooks'} & metadata.keys(), 'App references and hooks cannot enter the hosted package')
+    onboarding = './skills/graymatter-onboarding/SKILL.md'
+    require(metadata.get('onboardingSkill') == onboarding and onboarding[2:] in files,
+            'Run setup must target the included GrayMatter onboarding skill')
+    review = metadata['review']
     require('test_credentials' not in review and 'reviewer_instructions' not in review, 'Reviewer access stays in the secure portal')
     require(review['commerce'] is False, 'Preserve the existing no-commerce setting')
     https(review['demo_recording_url'], 'Demo recording')

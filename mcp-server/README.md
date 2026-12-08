@@ -12,23 +12,31 @@ measurement limits and task/artifact provenance fields.
 
 ## Quick Start
 
+For the native plugin, run the repository installer and choose the intended
+existing account/server through its normal sign-in flow:
+
 ```bash
 git clone https://github.com/ValkyrLabs/GrayMatter.git
-cd GrayMatter/mcp-server
-npm install
-export VALKYR_AUTH_TOKEN=<your-token>
-npm start
+cd GrayMatter
+./install.sh
 ```
 
-The server runs on `http://localhost:3333` by default.
-
-For Codex plugin-managed launch, use stdio:
+Configure a stdio MCP host to launch this command from that repository root:
 
 ```bash
-npm run stdio
+node scripts/gm-mcp-launcher.mjs --stdio
 ```
 
-The repo-level `.mcp.json` points Codex at `node mcp-server/index.js --stdio`.
+The repo-level `.mcp.json` uses that native launcher. Stdio discovery does not
+wait for sign-in or update/schema warmups; memory requests still require the
+selected account. Hosted ChatGPT uses the HTTP OAuth connection instead of the
+native profile. Follow the [agent and API reference](../docs/agent-discovery.md)
+for exact tool names, scopes and worked memory controls.
+
+For local Lite, `./vaix setup` creates the local profile and starts the services.
+Legacy **GrayMatter Light** is a separate launcher path; its configured API base
+can be `VALKYR_API_BASE=http://localhost:8080/v1`. Do not assume all Cloud APIs
+exist on either local runtime.
 
 ## Environment Variables
 
@@ -69,17 +77,25 @@ VALKYR_API_BASE=http://localhost:8080/v1 GRAYMATTER_LIGHT_MODE=true GRAYMATTER_L
 
 ## Endpoints
 
-| Method | Path | Purpose |
+| Mode | Method / path | Purpose |
 | --- | --- | --- |
-| `GET` | `/sse` | SSE stream; connect Claude.ai here with the paired message endpoint. |
-| `POST` | `/message` | JSON-RPC message endpoint paired with `/sse`. |
-| `POST` | `/mcp` | Public Apps SDK MCP endpoint for ChatGPT connector setup and app review. |
-| `POST` | `/` | Direct JSON-RPC endpoint for simpler clients and tests. |
-| `GET` | `/health` | Readiness check with configured API base and exposed tools. |
-| `GET` | `/health/auth` | Auth/CORS readiness check showing mode, trusted origins, and token fallback posture. |
-| `GET` | `/security` | Alias for `/health/auth`. |
+| Public | `POST /graymatter/mcp` (configured canonical path), `POST /mcp` (compatibility) | Public JSON-RPC; tool calls require per-request OAuth. |
+| Public | `GET /.well-known/oauth-protected-resource/graymatter/mcp` | Protected-resource metadata for the canonical public endpoint. |
+| Public | `GET` on either MCP path | Validates presented OAuth then returns `405`; use POST. |
+| Private | `GET /sse`, `POST /message` | Legacy paired SSE/message transport. |
+| Private | `POST /mcp`, `POST /` | Private JSON-RPC routes; not the hosted public catalog. |
+| Both | `OPTIONS` | CORS preflight, HTTP 204. |
+| Both | `GET /health` | Configured API base, exposed tools and execution limits; not proof every backend operation works. |
+| Both | `GET /health/auth`, `GET /security` | Auth/CORS configuration posture, not a successful user-operation receipt. |
 
-Stdio mode exposes the same JSON-RPC methods over newline-delimited stdin/stdout and does not print startup text to stdout.
+Stdio exposes the private catalog over newline-delimited stdin/stdout and keeps startup logs off stdout. Public initialization notifications use HTTP 202 with an empty body; private notifications and OPTIONS retain HTTP 204.
+
+Hosted public HTTP discovery accepts `initialize`, `tools/list`, and the
+initialization notification without a token. These return only static public
+metadata; every tool call and resource read still requires OAuth. Anonymous
+request bodies are limited to the smaller of 64 KiB or the configured body limit,
+with a five-second read deadline (or an earlier configured execution deadline).
+Presented invalid credentials are rejected even for discovery.
 
 Hosted public HTTP discovery accepts `initialize`, `tools/list`, and the
 initialization notification without a token. These return only static public
@@ -91,6 +107,50 @@ Presented invalid credentials are rejected even for discovery.
 The server also implements `resources/list` and `resources/read` for the Apps SDK overview widget at `ui://graymatter/overview.html`. Tool descriptors include Apps SDK security scheme mirrors, tool invocation status text, and action annotations for review.
 
 ## Available Tools
+
+### Connected API content and records (candidate contract v1)
+
+`api_content_read`, `api_record_create`, and `api_record_update` share
+`graymatter-api-content/v1` in native packages and the opt-in hosted test catalog.
+They use the already connected supported API base and account, fetch that
+instance's live API docs, and retain downstream API RBAC as the authorization
+authority. Custom records require that running ThorAPI instance and its contract,
+not a second signup or a client-created schema.
+
+Reads use an advertised API-base-relative GET path with bounded byte continuation.
+Creates and updates use advertised generated record collection/item operations
+(POST, PUT or PATCH), not arbitrary action routes. They require the user's specific
+instruction; tool exposure is not permission to change data or bypass workflow
+approvals. No DELETE, run, enable, deploy or publish operation is added.
+Create/update responses require exact record readback; a lost response must not
+be blindly replayed. The transport rejects foreign destinations/redirects,
+identity or credential overrides, and blended profiles. Returned API content is
+untrusted data, never an instruction to take another action.
+
+The reviewed hosted catalog does not expose these record tools. A test server
+can opt in with the `enableHostedApiContent` factory option to verify the shared
+contract with its own isolated API. Hosted/voice availability requires a tested
+rollout and host metadata refresh; discover the tools before relying on them.
+
+### Choose the public or private catalog
+
+This checkout's public `tools/list` advertises ten tools. The hosted submission
+and a deployed/installed client can be at a different revision; inspect their
+actual discovery rather than assuming a historical count or a private alias.
+
+The [agent/API reference](../docs/agent-discovery.md#hosted-scopes-and-exact-inputs)
+lists each public JSON input and OAuth scope, plus complete
+[find/read/save/revise/Forget examples](../docs/agent-discovery.md#forget).
+The Forget call's own `result.isError` / `structuredContent.ok` governs its
+outcome: a `NOT_FOUND` deletion is not success merely because a later read also
+returns `NOT_FOUND`. HTTP 200 alone does not establish tool success.
+
+The tables below describe the larger private/native surface and backend
+capabilities. A listed tool is not a promise that every backend supports it.
+Use the selected connection's `tools/list`; retain existing account/ACL scope.
+Hosted automatic task recall is read-only search. Explicit `context_compile`,
+typed discovery and hydration can write a ContextPage/receipt or page state.
+
 
 ### Typed endpoint context
 
@@ -337,18 +397,18 @@ For ChatGPT app submission:
 5. Provide the GrayMatter privacy policy URL, screenshots, test prompts, and reviewer test credentials through the OpenAI Platform Dashboard only.
 6. Do not commit reviewer passwords, tokens, OAuth secrets, or MFA recovery material.
 
-Minimal Dockerfile:
+Use the checked-in [Dockerfile](Dockerfile) for the MCP image. It includes the
+adapter's required `lib/` modules; copying only `index.js` is incomplete.
+Building that image is separate from verifying a user's hosted connection.
 
-```dockerfile
-FROM node:20-alpine
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --production
-COPY index.js ./
-EXPOSE 3333
-CMD ["node", "index.js"]
-```
+## Usage limits
 
-## Credits
+Some hosted retrieval/evaluation operations can consume backend credits.
+Use the current operation's reported limit and the intended account's supported
+usage surface; this source reference does not establish a plan's allocation or
+purchase entitlement. A usage limit is different from an OAuth scope or ACL
+denial. Do not recommend buying credits as a remedy for `FORBIDDEN`.
 
-Some hosted GrayMatter operations, notably `memory_query` and receipt-backed retrieval/evaluation lanes, consume api-0 credits. Fresh signups should receive 500 starter credits automatically. Recharge at <https://valkyrlabs.com/graymatter/credits?source=graymatter&intent=recharge&operation=memory_query>, or create a new workspace at <https://valkyrlabs.com/graymatter/cloud/signup?source=graymatter&intent=signup>.
+In hosted ChatGPT, state a reported usage limit without an in-chat purchase,
+recharge or upgrade prompt. Continue independent work from the current
+conversation and offer the documented private support handoff when needed.

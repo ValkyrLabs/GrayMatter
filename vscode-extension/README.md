@@ -18,7 +18,7 @@ Use macOS/Linux, or a WSL/remote Linux extension host, with Bash, curl, tar, jq 
 
 ## Build and review in the maintained repository
 
-From `GrayMatter/vscode-extension`, run `npm ci`, then `npm run release:check`. This typechecks, tests and builds `output/graymatter-memory-0.1.2.vsix`. `npm run package:vsix` also creates that package directly. Build inputs default to this maintained GrayMatter checkout and its sibling `ValorIDE` checkout; no Codex task directory is required. The build bundles three native ValorIDE adapters and the portable GrayMatter runtime, includes licenses, and excludes generated output, logs and credential state from Lite's source payload.
+From `GrayMatter/vscode-extension`, run `npm ci`, then `npm run release:check`. This typechecks, tests and builds `output/graymatter-memory-0.1.3.vsix`. `npm run package:vsix` also creates that package directly. Build inputs default to this maintained GrayMatter checkout and its sibling `ValorIDE` checkout; no Codex task directory is required. Commit the intended GrayMatter build inputs before packaging: the embedded runtime and Lite source are both archived from that commit, not from untracked local state. The build bundles the ValorIDE setup adapter, includes licenses, and excludes logs and credential state from Lite's source payload.
 
 Run `npm run test:native` for a fresh disposable editor/profile acceptance run against the packaged VSIX, including interrupted setup, no-signup memory, reconnect and a full editor restart. Set `GRAYMATTER_ACCEPTANCE_VSCODE_EXECUTABLE` (and `GRAYMATTER_ACCEPTANCE_VSCODE_CLI` if different) when VS Code is installed elsewhere. It needs the local Maven dependency cache for offline fixture builds and uses an isolated copy. Evidence is written to `output/native-acceptance`; the fixture credentials, database, profile and owned processes are cleaned up. This acceptance has been verified on macOS arm64; other hosts need their own validation.
 
@@ -32,7 +32,7 @@ Your agent's model is configured separately. Ask it to save a harmless project n
 
 ## Install from VSIX
 
-Use **Extensions → Install from VSIX…** and select `graymatter-memory-0.1.2.vsix`. VS Code 1.103 or newer is required. This extension ships its portable MCP runtime and uses the editor's Node runtime. It does not install another coding assistant.
+Use **Extensions → Install from VSIX…** and select `graymatter-memory-0.1.3.vsix`. VS Code 1.103 or newer is required. This extension ships its portable MCP runtime and uses the editor's Node runtime. It does not install another coding assistant.
 
 ## Build and review
 

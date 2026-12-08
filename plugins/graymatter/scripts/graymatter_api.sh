@@ -672,33 +672,14 @@ show_access_denied_guidance() {
   permission_hint="$(required_permission_hint)"
   echo "GrayMatter access denied for ${METHOD_UPPER} ${PATH_PART}." >&2
   echo "Missing permission: ${permission_hint}." >&2
-  echo "Account: ${username_hint}. Refreshing auth succeeded or was unavailable, so this is now treated as an RBAC/scope denial." >&2
+  echo "Account: ${username_hint}. The selected account or grant does not allow this operation; no reauthentication was attempted in response to the denial." >&2
   if [[ -n "$response_message" ]]; then
     echo "Backend message: ${response_message}." >&2
   fi
   if [[ -n "$trace_id" ]]; then
     echo "Trace id: ${trace_id}." >&2
   fi
-  case "$(determine_operation_kind)" in
-    memory_write)
-      echo "Recovery: grant the account MemoryEntry write access, switch to a write-capable VALKYR_AUTH token, then retry or run scripts/gm-replay-deferred." >&2
-      ;;
-    memory_query|memory_read)
-      echo "Recovery: grant the account MemoryEntry read/query access, switch to a memory-read capable VALKYR_AUTH token, then retry." >&2
-      ;;
-    schema_read)
-      echo "Recovery: grant the account api-docs/schema read access, switch to a schema-read capable VALKYR_AUTH token, then retry." >&2
-      ;;
-    entity_write)
-      echo "Recovery: grant the account write access for the requested entity, switch to a write-capable VALKYR_AUTH token, then retry or run scripts/gm-replay-deferred." >&2
-      ;;
-    graph_write)
-      echo "Recovery: grant the account graph write access, switch to a graph-write capable VALKYR_AUTH token, then retry or run scripts/gm-replay-deferred." >&2
-      ;;
-    *)
-      echo "Recovery: grant the account the required authority, switch to a capable VALKYR_AUTH token, then retry." >&2
-      ;;
-  esac
+  echo "Recovery: verify the existing account entitlement for this operation. Continue with available operations; do not create another account or switch credentials to bypass the denial." >&2
 }
 
 determine_operation_kind() {
@@ -1103,7 +1084,7 @@ fi
 resolve_tenant_id >/dev/null
 perform_request
 
-if [[ "${GRAYMATTER_SKIP_AUTH_REISSUE:-false}" != "true" && ( "$HTTP_STATUS" == "401" || "$HTTP_STATUS" == "403" ) ]]; then
+if [[ "${GRAYMATTER_SKIP_AUTH_REISSUE:-false}" != "true" && "$HTTP_STATUS" == "401" ]]; then
   if refresh_token; then
     perform_request
   elif run_login && [[ -n "$TOKEN" ]]; then

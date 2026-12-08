@@ -41,6 +41,7 @@ REQUIRED=(
   mcp-server/index.js
   mcp-server/package.json
   docs/agent-discovery.md
+  docs/mcp-clients.md
   docs/contribution-evidence.md
   docs/awesome-codex-plugins.md
   docs/graymatter-light.md
@@ -70,6 +71,8 @@ REQUIRED=(
   mcp-server/lib/memory-scan.cjs
   mcp-server/lib/contribution-report.cjs
   mcp-server/lib/public-context-compile.cjs
+  mcp-server/lib/api-content.cjs
+  mcp-server/lib/api-content-v1.json
   mcp-server/lib/public-typed-path-discovery.cjs
   mcp-server/lib/procedure-execution.cjs
   mcp-server/lib/procedure-discovery.cjs

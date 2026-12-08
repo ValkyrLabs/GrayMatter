@@ -174,7 +174,7 @@ test('memory_query returns neutral recovery for a usage limit without commerce a
       assert.equal(out.currentBalance, '0.00');
       assert.equal(out.traceId, 'trace-credits');
       assert.equal(out.workspaceId, 'workspace-7');
-      assert.deepEqual(out.recoveryActions.map((action) => action.id), ['retry', 'sign_in']);
+      assert.deepEqual(out.recoveryActions.map((action) => action.id), ['retry']);
       assert.equal(out.recoveryActions[0].primary, true);
       assert.match(body.result.content[0].text, /usage limit has been reached/i);
       assert.doesNotMatch(JSON.stringify(out), /buy|purchase|payment|recharge|upgrade|checkout|billing/i);
@@ -209,7 +209,7 @@ test('memory_query keeps a missing starter grant recovery free of commerce actio
     assert.equal(out.reason, 'starter_credits_missing');
     assert.equal(out.retryable, true);
     assert.equal(out.accountId, 'acct-1');
-    assert.deepEqual(out.recoveryActions.map((action) => action.id), ['retry', 'sign_in']);
+    assert.deepEqual(out.recoveryActions.map((action) => action.id), ['retry']);
     assert.match(body.result.content[0].text, /temporarily unavailable/i);
     assert.doesNotMatch(JSON.stringify(out), /buy|purchase|payment|recharge|upgrade|checkout|billing/i);
   } finally {
@@ -406,7 +406,7 @@ test('memory_query returns auth recovery for 401', async () => {
     assert.equal(out.reason, 'missing_auth');
     assert.equal(out.retryable, true);
     assert.match(out.loginUrl, /\/auth\/login$/);
-    assert.deepEqual(out.recoveryActions.map((action) => action.id), ['sign_in', 'create_account']);
+    assert.deepEqual(out.recoveryActions.map((action) => action.id), ['sign_in']);
     assert.equal(out.recoveryActions[0].primary, true);
   } finally {
     await closeServers(server, fakeApi);
@@ -434,7 +434,7 @@ test('memory_write returns read-only recovery for 403 write forbidden', async ()
     const out = body.result.structuredContent;
     assert.equal(out.reason, 'read_only_auth');
     assert.equal(out.retryable, false);
-    assert.deepEqual(out.recoveryActions.map((action) => action.id), ['sign_in']);
+    assert.deepEqual(out.recoveryActions.map((action) => action.id), []);
   } finally {
     await closeServers(server, fakeApi);
   }
@@ -466,7 +466,7 @@ test('receipt-backed retrieval times out with retryable recovery instead of hang
       assert.equal(out.reason, 'request_timeout');
       assert.equal(out.blockedOperation, 'memory_retrieve_with_receipt');
       assert.equal(out.retryable, true);
-      assert.deepEqual(out.recoveryActions.map((action) => action.id), ['retry', 'sign_in']);
+      assert.deepEqual(out.recoveryActions.map((action) => action.id), ['retry']);
       assert.match(body.result.content[0].text, /did not finish this operation before the client timeout/);
     } finally {
       await closeServers(server, fakeApi);
@@ -650,4 +650,33 @@ test('success path remains plain toolResult content shape', async () => {
   } finally {
     await closeServers(server, fakeApi);
   }
+});
+
+
+test('missing API docs do not gate credential-scoped hosted memory', async t => {
+  const requests = [];
+  let refreshes = 0;
+  const app = createGrayMatterMcpServer({
+    apiBase: 'https://memory.example.test/v1',
+    token: 'selected-account',
+    schemaRefreshProvider: async () => { refreshes++; },
+    fetch: async (url, options) => {
+      const target = new URL(url);
+      assert.equal(target.origin, 'https://memory.example.test');
+      assert.equal(new Headers(options.headers).get('authorization'), 'Bearer selected-account');
+      requests.push(target.pathname);
+      if (target.pathname === '/v1/api-docs') return new Response('{}', { status: 404 });
+      assert.match(target.pathname, /^\/v1\/MemoryEntry\/fixture-id$/);
+      return new Response(JSON.stringify({ id: 'fixture-id', text: 'existing account memory' }));
+    },
+  });
+  const baseUrl = await listen(app);
+  t.after(() => closeServers(app));
+  const call = (name, args) => postRpc(baseUrl, { jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: args } });
+  const schema = await call('schema_summary', {});
+  assert.equal(JSON.parse(schema.result.content[0].text).reason, 'schema_discovery_unavailable');
+  const memory = await call('memory_get', { id: 'fixture-id' });
+  assert.equal(JSON.parse(memory.result.content[0].text).text, 'existing account memory');
+  assert.equal(refreshes, 0);
+  assert.deepEqual(requests, ['/v1/api-docs', '/v1/MemoryEntry/fixture-id']);
 });

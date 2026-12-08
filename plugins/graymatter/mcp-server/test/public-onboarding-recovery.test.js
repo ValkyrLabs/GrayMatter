@@ -168,3 +168,23 @@ test('a full existing tag set is never truncated to make room for importance', a
   assert.match(result.content[0].text, /explicit replacement tag set/);
   assert.equal(app.calls(), 1);
 });
+
+
+test('the hosted app keeps basic memory independent of ThorAPI and refuses unsupported schema tools', async t => {
+  const paths = [];
+  const app = await client(t, (url, options) => {
+    const path = new URL(url).pathname;
+    assert.equal(new Headers(options.headers).get('authorization'), 'Bearer fixture-token');
+    paths.push(path);
+    if (path === '/v1/MemoryEntry/query') return { status: 200, body: [] };
+    return { status: 404, body: {} };
+  });
+  const search = await app.call('memory_search', { query: 'fixture' });
+  assert.equal(search.structuredContent.ok, true);
+  for (const name of ['schema_summary', 'schema_create', 'entity_create']) {
+    const result = await app.call(name, {});
+    assert.equal(result.structuredContent.error.code, 'TOOL_NOT_FOUND');
+    assert.equal(result.structuredContent.error.retryable, false);
+  }
+  assert.deepEqual(paths, ['/v1/MemoryEntry/query']);
+});

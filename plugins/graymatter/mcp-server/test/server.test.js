@@ -278,7 +278,8 @@ test('stdio mode exposes the GrayMatter MCP tools for Codex plugin launch', asyn
         'entity_get',
         'entity_create',
         'show_graymatter_overview',
-        'schema_summary'
+        'schema_summary',
+        'api_content_read', 'api_record_create', 'api_record_update'
       ]
     );
   } finally {
@@ -539,7 +540,8 @@ test('tools/list exposes the GrayMatter tool surface', async () => {
         'entity_get',
         'entity_create',
         'show_graymatter_overview',
-        'schema_summary'
+        'schema_summary',
+        'api_content_read', 'api_record_create', 'api_record_update'
       ]
     );
     const indexJobTool = result.body.result.tools.find((tool) => tool.name === 'omega_index_job');
@@ -2247,107 +2249,36 @@ test('MCP process auth hydrates from local credential reader before first local 
   }
 });
 
-test('MCP process auth refreshes once when a stale keychain token receives write-scope denial', async () => {
-  let loginCalls = 0;
-  const fakeApi = createFakeApi(async (_req, res, record) => {
-    if (fakeApi.requests.length === 1) {
-      assert.equal(record.headers.authorization, 'Bearer stale-keychain-token');
-      assert.equal(record.path, '/v1/MemoryEntry/write');
-      res.writeHead(403, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({
-        message: 'Authenticated token cannot perform this action. Verify required write scopes or role permissions.'
-      }));
-      return;
-    }
-
-    assert.equal(record.headers.authorization, 'Bearer write-capable-token');
-    assert.equal(record.path, '/v1/MemoryEntry/write');
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ id: 'mem-refreshed-write' }));
-  });
-
-  const apiBase = await listen(fakeApi.server);
-  const server = createGrayMatterMcpServer({
-    apiBase: `${apiBase}/v1`,
-    token: '',
-    keychainReader: () => 'stale-keychain-token',
-    loginProvider: async () => {
-      loginCalls += 1;
-      return 'write-capable-token';
-    }
-  });
-  const baseUrl = await listen(server);
-
-  try {
-    const result = await postRpc(baseUrl, {
-      jsonrpc: '2.0',
-      id: 'refresh-write-denial',
-      method: 'tools/call',
-      params: { name: 'memory_write', arguments: { type: 'context', text: 'hello' } }
-    }, {}, '/mcp');
-
-    assert.equal(result.status, 200);
-    assert.equal(result.body.result.content[0].text, JSON.stringify({ id: 'mem-refreshed-write' }));
-    assert.equal(loginCalls, 1);
-    assert.equal(fakeApi.requests.length, 2);
-  } finally {
-    server.close();
-    fakeApi.server.close();
-  }
-});
-
-test('MCP process auth can fall back to stateful shell transport for write denials', async () => {
+test('MCP write denial stays on the selected account without refreshing or shell fallback', async () => {
   let loginCalls = 0;
   let shellCalls = 0;
+  let schemaCalls = 0;
   const fakeApi = createFakeApi(async (_req, res, record) => {
-    if (fakeApi.requests.length === 1) {
-      assert.equal(record.headers.authorization, 'Bearer stale-keychain-token');
-    } else {
-      assert.equal(record.headers.authorization, 'Bearer refreshed-bearer-token');
-    }
+    assert.equal(record.headers.authorization, 'Bearer selected-account-token');
     assert.equal(record.path, '/v1/MemoryEntry/write');
     res.writeHead(403, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({
-      message: 'Authenticated token cannot perform this action. Verify required write scopes or role permissions.'
-    }));
+    res.end(JSON.stringify({ message: 'Missing write scope; schema revision unavailable' }));
   });
-
   const apiBase = await listen(fakeApi.server);
   const server = createGrayMatterMcpServer({
     apiBase: `${apiBase}/v1`,
-    token: '',
-    keychainReader: () => 'stale-keychain-token',
-    loginProvider: async () => {
-      loginCalls += 1;
-      return 'refreshed-bearer-token';
-    },
-    apiShellProvider: async (_context, method, endpoint, body) => {
-      shellCalls += 1;
-      assert.equal(method, 'POST');
-      assert.equal(endpoint, 'MemoryEntry/write');
-      assert.deepEqual(body, {
-        type: 'context',
-        text: 'stateful fallback please',
-        content: 'stateful fallback please'
-      });
-      return { id: 'mem-stateful-shell' };
-    }
+    token: 'selected-account-token',
+    loginProvider: async () => { loginCalls++; return 'different-token'; },
+    apiShellProvider: async () => { shellCalls++; },
+    schemaRefreshProvider: async () => { schemaCalls++; }
   });
   const baseUrl = await listen(server);
-
   try {
-    const result = await postRpc(baseUrl, {
-      jsonrpc: '2.0',
-      id: 'shell-fallback-write-denial',
-      method: 'tools/call',
-      params: { name: 'memory_write', arguments: { type: 'context', text: 'stateful fallback please' } }
-    }, {}, '/mcp');
-
-    assert.equal(result.status, 200);
-    assert.equal(result.body.result.content[0].text, JSON.stringify({ id: 'mem-stateful-shell' }));
-    assert.equal(loginCalls, 1);
-    assert.equal(shellCalls, 1);
-    assert.equal(fakeApi.requests.length, 2);
+    const { body } = await postRpc(baseUrl, {
+      jsonrpc: '2.0', id: 'write-denied', method: 'tools/call',
+      params: { name: 'memory_write', arguments: { type: 'context', text: 'fixture' } }
+    });
+    const result = body.result.structuredContent;
+    assert.equal(result.reason, 'access_denied');
+    assert.equal(result.retryable, false);
+    assert.deepEqual(result.recoveryActions, []);
+    assert.equal(fakeApi.requests.length, 1);
+    assert.deepEqual([loginCalls, shellCalls, schemaCalls], [0, 0, 0]);
   } finally {
     server.close();
     fakeApi.server.close();
@@ -2425,7 +2356,7 @@ test('MCP per-request auth does not fall back to shared stateful shell transport
     }, { authorization: 'Bearer user-scoped-token' }, '/mcp');
 
     assert.equal(result.status, 200);
-    assert.equal(result.body.result.structuredContent.reason, 'missing_auth');
+    assert.equal(result.body.result.structuredContent.reason, 'access_denied');
     assert.equal(shellCalls, 0);
     assert.equal(fakeApi.requests.length, 1);
   } finally {
@@ -2656,6 +2587,8 @@ test('schema_summary fetches and summarizes live OpenAPI metadata', async () => 
     assert.equal(summary.title, 'ValkyrAI API');
     assert.equal(summary.version, '2026.05');
     assert.equal(summary.pathCount, 4);
+    assert.equal(summary.schemaSource, 'live');
+    assert.equal(summary.runtimeAuthorization, 'not_verified');
     assert.deepEqual(summary.entities, ['Customer', 'MemoryEntry']);
   } finally {
     server.close();

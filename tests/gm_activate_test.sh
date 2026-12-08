@@ -261,9 +261,10 @@ test_activate_continues_when_smoke_query_is_credit_gated() {
   [[ "${status}" == "0" ]] || fail "gm-activate should continue when gm-smoke fails with insufficient funds"
   assert_file_exists "${temp_root}/register.called" "gm-activate should still register the agent when query credits are unavailable"
   assert_file_exists "${temp_root}/sync.called" "gm-activate should still run the startup preflight when query credits are unavailable"
-  assert_file_exists "${temp_root}/.graymatter/activation-degraded.json" "gm-activate should write degraded pester state"
+  assert_file_exists "${temp_root}/.graymatter/activation-degraded.json" "gm-activate should write degraded usage-limit state"
   assert_contains "${output}" "continuing in degraded mode" "gm-activate should explain the degraded activation state"
-  assert_contains "${output}" "not optional" "gm-activate should pester about restoring full memory"
+  assert_contains "${output}" "does not require another signup" "gm-activate should keep the existing account"
+  [[ "${output}" != *"must keep reminding"* && "${output}" != *"Complete signup"* ]] || fail "usage limits must not prompt repeated signup"
   assert_contains "$(cat "${temp_root}/startup.log")" "--allow-memory-degraded" "credit-gated activation should explicitly record degraded invariant retrieval"
 }
 

@@ -7,7 +7,10 @@ param(
   [string]$DefaultUsername = '',
   [string]$ErrorMessage = '',
   [string]$DefaultApiBase = 'https://api-0.valkyrlabs.com/v1',
-  [ValidateSet('hosted', 'local')][string]$DefaultConnectionKind = 'hosted'
+  [ValidateSet('hosted', 'local')][string]$DefaultConnectionKind = 'hosted',
+  # Builds the real form without collecting credentials. Used by Windows layout checks.
+  [switch]$InspectLayout,
+  [ValidateSet(100, 150, 200)][int]$LayoutScale = 100
 )
 
 $ErrorActionPreference = 'Stop'
@@ -121,10 +124,22 @@ switch ($Action) {
   }
   'Delete' { [GrayMatterCredentialManager]::Delete($Target) }
   'Prompt' {
+    $thor_form = $null
+    try {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
+    if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+      throw 'The credential dialog requires an STA thread.'
+    }
+    # Initialize WinForms before creating controls, including when launched with private pipes.
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+    [System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
     $thor_form = New-Object System.Windows.Forms.Form
+    $thor_form.SuspendLayout()
+    $thor_form.Name = 'GrayMatterSignIn'
     $thor_form.Text = 'GrayMatter Sign In'
+    $thor_form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
+    $thor_form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
     $thor_form.StartPosition = 'CenterScreen'
     $thor_form.FormBorderStyle = 'FixedDialog'
     $thor_form.MaximizeBox = $false
@@ -158,6 +173,7 @@ switch ($Action) {
     $thor_serverLabel.SetBounds(20, 108, 90, 20)
     $thor_form.Controls.Add($thor_serverLabel)
     $thor_server = New-Object System.Windows.Forms.TextBox
+    $thor_server.Name = 'GrayMatterServer'
     $thor_server.Text = $DefaultApiBase
     $thor_server.AccessibleName = 'GrayMatter server URL'
     $thor_server.SetBounds(115, 105, 345, 26)
@@ -194,6 +210,7 @@ switch ($Action) {
     $thor_userLabel.SetBounds(20, 229, 90, 20)
     $thor_form.Controls.Add($thor_userLabel)
     $thor_user = New-Object System.Windows.Forms.TextBox
+    $thor_user.Name = 'GrayMatterUsername'
     $thor_user.Text = $DefaultUsername
     $thor_user.AccessibleName = 'GrayMatter username'
     $thor_user.SetBounds(115, 226, 345, 24)
@@ -203,6 +220,7 @@ switch ($Action) {
     $thor_passwordLabel.SetBounds(20, 266, 90, 20)
     $thor_form.Controls.Add($thor_passwordLabel)
     $thor_password = New-Object System.Windows.Forms.TextBox
+    $thor_password.Name = 'GrayMatterPassword'
     $thor_password.UseSystemPasswordChar = $true
     $thor_password.AccessibleName = 'Password for the selected GrayMatter instance'
     $thor_password.SetBounds(115, 263, 345, 24)
@@ -230,11 +248,13 @@ switch ($Action) {
     })
     $thor_form.Controls.Add($thor_recovery)
     $thor_cancel = New-Object System.Windows.Forms.Button
+    $thor_cancel.Name = 'GrayMatterCancel'
     $thor_cancel.Text = 'Cancel'
     $thor_cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $thor_cancel.SetBounds(290, 383, 80, 30)
     $thor_form.Controls.Add($thor_cancel)
     $thor_signin = New-Object System.Windows.Forms.Button
+    $thor_signin.Name = 'GrayMatterSubmit'
     $thor_signin.Text = 'Sign In'
     $thor_signin.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $thor_signin.SetBounds(380, 383, 80, 30)
@@ -263,7 +283,48 @@ switch ($Action) {
     & $thor_updateLinks
     $thor_form.AcceptButton = $thor_signin
     $thor_form.CancelButton = $thor_cancel
+    # The working area may be smaller than the scaled form (for example 200%
+    # on a 768px-high desktop). Keep actions fixed; scroll account help/content.
+    $thor_content = New-Object System.Windows.Forms.Panel
+    $thor_content.Dock = 'Fill'
+    $thor_content.AutoScroll = $true
+    foreach ($thor_control in @($thor_form.Controls)) {
+      if ($thor_control -ne $thor_signin -and $thor_control -ne $thor_cancel) {
+        $thor_content.Controls.Add($thor_control)
+      }
+    }
+    $thor_actions = New-Object System.Windows.Forms.Panel
+    $thor_actions.Dock = 'Bottom'
+    $thor_actions.Size = New-Object System.Drawing.Size(480, 56)
+    $thor_signin.SetBounds(380, 13, 80, 30)
+    $thor_cancel.SetBounds(290, 13, 80, 30)
+    $thor_signin.Anchor = 'Bottom, Right'
+    $thor_cancel.Anchor = 'Bottom, Right'
+    $thor_actions.Controls.Add($thor_signin)
+    $thor_actions.Controls.Add($thor_cancel)
+    $thor_form.Controls.Add($thor_content)
+    $thor_form.Controls.Add($thor_actions)
     $thor_form.Topmost = $true
+    $thor_form.ResumeLayout($true)
+    $thor_form.PerformLayout()
+    if ($InspectLayout) {
+      # Simulated layout scaling is not evidence of an interactive high-DPI desktop.
+      if ($LayoutScale -ne 100) {
+        $thor_scale = [single]($LayoutScale / 100)
+        $thor_form.Scale((New-Object System.Drawing.SizeF($thor_scale, $thor_scale)))
+      }
+      $thor_controls = @($thor_user, $thor_password, $thor_signin, $thor_cancel)
+      $thor_bounds = @($thor_controls | ForEach-Object {
+        $thor_x = $_.Left; $thor_y = $_.Top; $thor_parent = $_.Parent
+        while ($thor_parent -and $thor_parent -ne $thor_form) { $thor_x += $thor_parent.Left; $thor_y += $thor_parent.Top; $thor_parent = $thor_parent.Parent }
+        @{ name = $_.Name; enabled = $_.Enabled; x = $thor_x; y = $thor_y; width = $_.Width; height = $_.Height;
+           withinClient = ($thor_x -ge 0 -and $thor_y -ge 0 -and ($thor_x + $_.Width) -le $thor_form.ClientSize.Width -and ($thor_y + $_.Height) -le $thor_form.ClientSize.Height) }
+      })
+      @{ kind = 'in-process-layout'; simulatedScale = $LayoutScale; deviceDpi = $thor_form.DeviceDpi;
+         clientWidth = $thor_form.ClientSize.Width; clientHeight = $thor_form.ClientSize.Height;
+         passwordMasked = $thor_password.UseSystemPasswordChar; controls = $thor_bounds } | ConvertTo-Json -Depth 4 -Compress
+      return
+    }
     $thor_form.Add_Shown({ if ($DefaultUsername) { $thor_password.Select() } else { $thor_user.Select() } })
     do {
       if ($thor_form.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { exit 4 }
@@ -274,5 +335,18 @@ switch ($Action) {
     } while (-not $thor_user.Text.Trim() -or -not $thor_password.Text -or -not $thor_server.Text.Trim())
     $thor_instanceKind = if ($thor_connection.SelectedIndex -eq 3) { if ($thor_kind.SelectedIndex -eq 1) { 'local' } else { 'hosted' } } else { $thor_kinds[$thor_connection.SelectedIndex] }
     @{ username = $thor_user.Text.Trim(); password = $thor_password.Text; apiBase = $thor_server.Text.Trim(); kind = $thor_instanceKind } | ConvertTo-Json -Compress
+    } catch {
+      # Never interpolate exception details: they can contain user-entered data.
+      $thor_safeError = 'GrayMatter could not open its sign-in controls. Close this window and retry gm-login from an interactive Windows desktop.'
+      [Console]::Error.WriteLine($thor_safeError)
+      [Console]::Error.WriteLine(('GrayMatter UI diagnostic: line {0}, exception type {1}.' -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.GetType().FullName))
+      try { [System.Windows.Forms.MessageBox]::Show($thor_safeError, 'GrayMatter Sign In', 'OK', 'Error') | Out-Null } catch { }
+      exit 5
+    } finally {
+      if ($thor_form) {
+        if ($thor_password) { $thor_password.Clear() }
+        $thor_form.Dispose()
+      }
+    }
   }
 }

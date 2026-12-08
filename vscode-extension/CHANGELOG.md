@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+- Ship the complete portable MCP runtime, including its version and API catalog.
+- Build the embedded Lite source from the same committed snapshot; never include
+  untracked credential state or local databases.
+- Improve connection recovery and bounded MCP diagnostics without changing
+  existing profiles or storage.
+
 ## 0.1.2
 
 - Rename the standalone extension to Valkyr GrayMatter for Marketplace submission.

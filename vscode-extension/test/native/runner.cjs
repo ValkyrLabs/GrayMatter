@@ -7,7 +7,7 @@ const vscode=require('vscode');
 const exec=promisify(execFile);
 exports.run=async()=>{
   const fixture=process.env.VALORIDE_ONBOARDING_FIXTURE; let gray;
-  const result={checks:{},fixtureOnly:true,noHostedCredentials:true,validation:'Actual installed VSIX bytes in VS Code 1.136.1, stable MCP provider registration, public extension commands/native Tasks, packaged MCP SDK memory write/query. No GUI click or live hosted account is claimed.'};
+  const result={checks:{},fixtureOnly:true,noHostedCredentials:true,validation:`Installed VSIX in VS Code ${vscode.version}. Native APIs and local SDK operations; no live hosted account or Copilot model call.`};
   const tasks=[]; let client;
   const listener=vscode.tasks.onDidStartTaskProcess(event=>{if(event.execution.task.definition.type==='graymatter-lite')tasks.push(event.execution.task.name)});
   const bounded=async(promise,label,ms=160000)=>{let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' timed out')),ms)})])}finally{clearTimeout(timer)}};
@@ -34,7 +34,7 @@ exports.run=async()=>{
       const definition=api.provider.provideMcpServerDefinitions()[0];assert.equal(definition.env.VALKYR_AUTH_TOKEN,'');assert.equal(definition.env.ELECTRON_RUN_AS_NODE,'1');
       assert((await vscode.commands.getCommands(true)).includes('graymatter.verifyConnection'));result.checks.finalVsixBytesExposeHostedDefaultAndPublicCommands=true;
       assert.equal(await api.provider.resolveMcpServerDefinition(definition,{isCancellationRequested:true}),undefined);result.checks.canceledResolutionDoesNotAuthenticate=true;
-      result.scope='Final VSIX native install/activate/provider smoke; the separate earlier full local run passed 12 functional checks and ended on an incorrect curl-only offline assertion.';result.passed=true;return;
+      result.scope='Installed VSIX activation, provider defaults and canceled resolution. Does not test sign-in or the local service build.';result.passed=true;return;
     }
     assert(!process.env.VALORIDE_GRAYMATTER_PLUGIN_ROOT);
     assert.equal(await fs.stat(path.join(fixture,'no-source-checkout')).catch(()=>undefined),undefined);

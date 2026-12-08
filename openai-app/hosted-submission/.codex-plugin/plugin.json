@@ -1,6 +1,6 @@
 {
   "name": "app-6a590a1720808191b3909ed57132a25d",
-  "version": "0.3.4",
+  "version": "0.3.7",
   "description": "Secure memory for AI agents",
   "author": {
     "name": "Valkyr Labs Inc",
@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "GrayMatter",
     "shortDescription": "Secure memory for AI agents",
-    "longDescription": "GrayMatter remembers your preferences, decisions and project context so you can pick up where you left off. Start with one useful memory and see it recalled. Choose primary-memory mode to retrieve relevant context before tasks and save lasting preferences, rules and decisions as you work, or save only when asked. You can pause saving, correct memories or confirm an exact memory to forget. Memories stay scoped to your signed-in account. Automatic behavior applies when the plugin is available and invoked by the host; installation does not add a global ChatGPT task hook.",
+    "longDescription": "GrayMatter remembers your preferences, decisions and project context so you can pick up where you left off. Choose Run setup to connect GrayMatter and try your first useful recall. Choose primary-memory mode to retrieve relevant context before tasks and save lasting preferences, rules and decisions as you work, or save only when asked. You can pause saving, correct memories or confirm an exact memory to forget. Memories stay scoped to your signed-in account. Automatic behavior applies when the plugin is available and invoked by the host; installation does not add a global ChatGPT task hook.",
     "developerName": "Valkyr Labs Inc",
     "category": "Productivity",
     "capabilities": [
@@ -48,6 +48,7 @@
   },
   "extensions": {
     "com.openai": {
+      "onboardingSkill": "./skills/graymatter-onboarding/SKILL.md",
       "review": {
         "test_cases": {
           "positive": [
@@ -101,7 +102,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "New guided first-use onboarding saves and verifies a real preference, with customer starter prompts that need no seeded data. Primary-memory guidance retrieves context before new tasks and supports selective authorized automatic saves, explicit-save-only mode and pause controls. Improved empty states, usage-limit recovery, timeout handling and verification of upstream responses. Hosted activation remains controlled by ChatGPT."
+        "release_notes": "Guided setup uses ChatGPT's normal GrayMatter connection and verifies the first requested save. In primary memory mode, the updated skills distinguish a successful no-match search from a skipped or unavailable search, and keep automatic saving separate from setup. Improved reconnect guidance, uncertain-write recovery, and retrieval receipt explanations. The existing hosted service and account permissions are unchanged by this package."
       }
     }
   }

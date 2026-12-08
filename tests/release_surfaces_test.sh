@@ -775,7 +775,7 @@ STANDALONE_PACKAGE="$RELEASE_TMP_DIR/graymatter-standalone.skill"
 GRAYMATTER_PACKAGE_OUT="$STANDALONE_PACKAGE" "$ROOT/scripts/package-graymatter" >/dev/null
 ZIP_LIST="$RELEASE_TMP_DIR/graymatter-skill-list.txt"
 unzip -Z1 "$STANDALONE_PACKAGE" >"$ZIP_LIST"
-for thor_path in mcp-server/Dockerfile mcp-server/lib/memory-scan.cjs mcp-server/lib/contribution-report.cjs scripts/gm-contribution-report docs/contribution-evidence.md; do
+for thor_path in mcp-server/Dockerfile mcp-server/lib/memory-scan.cjs mcp-server/lib/contribution-report.cjs mcp-server/lib/api-content-v1.json scripts/gm-contribution-report docs/contribution-evidence.md docs/mcp-clients.md; do
   grep -Fxq "graymatter/$thor_path" "$ZIP_LIST" || { echo "Standalone archive missing $thor_path" >&2; exit 1; }
 done
 unzip -q "$STANDALONE_PACKAGE" 'graymatter/mcp-server/*' -d "$RELEASE_TMP_DIR/standalone-load"

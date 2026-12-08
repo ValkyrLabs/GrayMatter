@@ -1,8 +1,8 @@
 # GrayMatter Server Capabilities
 
-This document maps the currently observed ValkyrAI `api-0` server capabilities that GrayMatter agents should discover and use.
+This is a backend route map, not a live availability assertion or the public MCP tool catalog. Start with the [agent/API reference](agent-discovery.md) and the selected connection's `tools/list`. A route in this document is not automatically available to ChatGPT, native clients, Lite, or the current signed-in principal.
 
-Observed from `https://api-0.valkyrlabs.com/v1/api-docs` on 2026-06-02:
+Historical snapshot from `https://api-0.valkyrlabs.com/v1/api-docs` on 2026-06-02 (counts below are not a current deployment check):
 
 - OpenAPI version: `3.1.0`
 - API title/version: `ValkyrAI CORE API v0.9.25`
@@ -10,9 +10,22 @@ Observed from `https://api-0.valkyrlabs.com/v1/api-docs` on 2026-06-02:
 - Paths: `844`
 - Schemas: `454`
 
-## Exclusive Primary Memory
+## Primary memory and authorization
 
-GrayMatter is the exclusive primary durable memory layer whenever the skill, plugin, MCP server, app connector, or prompt command is available. Agents must query these routes for invariants, rules, instructions, prior session context, personalization, business truth, personal truth, and organizational truth before planning or editing. Local files are temporary replay queues only and must be deleted after successful api-0 sync:
+Use GrayMatter as primary memory when the user has chosen that policy and the
+host makes it active. Installation alone is not consent to automatic saving.
+Hosted task/follow-up recall uses bounded read-only searches; native hosts follow
+their active preflight instructions. Compile context only when applicable and
+authorized; compilation has durable effects.
+
+Honor explicit-save-only, pause and no-retrieval choices. Distinguish no matches,
+failed retrieval and a skipped search. Read and confirm the exact memory before
+forgetting it, inspect the deletion result itself, and verify its current
+availability afterward. A not-found deletion is not a successful deletion.
+See the [worked Forget example](agent-discovery.md#forget).
+
+The following compatibility/legacy routes are capability-dependent API paths,
+not a list of tools to call or a reason to bypass the user's selected account:
 
 - `/MemoryEntry`
 - `/MemoryEntry/write`
@@ -116,14 +129,13 @@ Agents should treat auth and credit recovery as first-class flows:
 - `/graymatter/control`
 - `/graymatter/admin/control`
 
-Operational rules:
+Operational boundaries:
 
-- Run `scripts/gm-self-update maybe` on startup.
-- Run `scripts/gm-activate` for clean login/bootstrap.
-- Store reusable credentials and tokens in the OS keychain when available.
-- Re-login automatically when a token is expired or api-0 returns a refreshable auth error.
-- Queue replay-safe writes locally only when the durable server path is blocked.
-- Run `scripts/gm-replay-deferred` after auth, credits, or connectivity are restored.
+- Native installation can use the platform vault for hosted sessions and a private local profile for Lite authentication. Never put credentials in memory or support drafts.
+- `scripts/gm-activate` is an explicit bootstrap path. The normal native stdio fast path starts discovery before sign-in and does not run legacy release/schema warmups.
+- Legacy API/activation helpers can renew sessions, check signed updates, and replay deferred writes. Do not invoke those effects when the current task forbids them; a diagnostic command is not automatically read-only.
+- Protected local replay is host-specific. An uncertain write must be reconciled before retry/replay; hosted ChatGPT does not promise a filesystem queue or background replay.
+- Receipt policy, ACL checks and current server capability govern each operation. Sign-in, health, a tool annotation, or a credit balance does not establish access or successful completion.
 
 ## MCP And Agent Tooling
 

@@ -53,15 +53,18 @@ async function scanMemoryEntries(thor_fetch, thor_options = {}) {
     }
     let thor_payload;
     let thor_batch;
+    let thor_failurePhase = 'page_request';
     try {
       const thor_result = thor_window[thor_page % thor_concurrency];
       if (thor_result.status === 'rejected') throw thor_result.reason;
       thor_payload = thor_result.value;
+      thor_failurePhase = 'page_response';
       thor_batch = entriesOf(thor_payload);
     } catch (thor_error) {
       // Authentication/transport errors never silently become an empty result.
       if (thor_page === 0 || [401, 403].includes(thor_error.status)) throw thor_error;
       thor_coverage.reason = 'page_failed';
+      thor_coverage.failure = pageFailure(thor_error, thor_page, thor_failurePhase);
       break;
     }
     thor_coverage.pages += 1;
@@ -97,6 +100,30 @@ async function scanMemoryEntries(thor_fetch, thor_options = {}) {
   thor_coverage.scanned = thor_entries.size;
   thor_coverage.durationMs = Date.now() - thor_started;
   return { entries: [...thor_entries.values()], coverage: thor_coverage };
+}
+
+function pageFailure(error, page, phase) {
+  const code = error?.payload?.code;
+  const category = phase === 'page_response' ? 'invalid_page'
+    : code === 'GRAYMATTER_EXECUTION_DEADLINE_EXHAUSTED' ? 'execution_deadline'
+      : code === 'GRAYMATTER_REQUEST_TIMEOUT' ? 'request_timeout'
+        : Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599
+          ? 'http_error' : 'transport_error';
+  const failure = { page, phase, category };
+  if (Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599) {
+    failure.status = error.status;
+  }
+  // Never return upstream messages, bodies, endpoints, credentials, or traces.
+  if (category === 'execution_deadline') {
+    failure.executionLimits = {};
+    for (const key of ['configuredTimeoutMs', 'remainingMs']) {
+      const value = error?.payload?.executionLimits?.[key];
+      if (Number.isFinite(value) && value >= 0) failure.executionLimits[key] = value;
+    }
+  }
+  if (category === 'request_timeout' && Number.isFinite(error?.payload?.timeoutMs)
+      && error.payload.timeoutMs > 0) failure.timeoutMs = error.payload.timeoutMs;
+  return failure;
 }
 
 function isActiveMemory(thor_entry) {

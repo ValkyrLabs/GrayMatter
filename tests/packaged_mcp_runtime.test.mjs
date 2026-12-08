@@ -74,7 +74,7 @@ for (const source of ['.', 'plugins/graymatter']) {
     assert.ok(initialized.result?.capabilities?.tools);
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const listed = await rpc('tools/list', {});
-    for (const name of ['memory_put', 'memory_query', 'memory_link', 'memory_health']) {
+    for (const name of ['memory_put', 'memory_query', 'memory_link', 'memory_health', 'api_content_read', 'api_record_create', 'api_record_update']) {
       assert.ok(listed.result?.tools.some(tool => tool.name === name), name);
     }
     assert.equal(existsSync(events) ? readFileSync(events, 'utf8') : '', '');

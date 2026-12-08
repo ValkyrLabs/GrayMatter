@@ -34,7 +34,7 @@ The equivalent VS Code workspace configuration is:
 }
 ```
 
-Save it as `.vscode/mcp.json`. For portable MCP configuration, use the host's supported configuration format. Follow the client's server trust and OAuth prompts, then verify that GrayMatter tools are listed before using memory.
+Save it as `.vscode/mcp.json`. For portable MCP configuration, use the host's supported configuration format. Follow the client's server trust and OAuth prompts, then verify that GrayMatter tools are listed before using memory. Compare tool names with the catalog configured for that endpoint, not the eight-tool manifest used for OpenAI package review. Discovery does not verify that your account can call a tool.
 
 ## Use local GrayMatter Lite without hosted signup
 

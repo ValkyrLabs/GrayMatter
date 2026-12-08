@@ -52,7 +52,7 @@ test('anonymous discovery returns the same static public catalog on both routes 
     assert.deepEqual(JSON.parse(listed.text).result.tools, publicTools);
     assert.doesNotMatch(initialized.text + listed.text, /PROCESS-CREDENTIAL|PROCESS-TENANT|synthetic-user|synthetic-org|synthetic-tenant/);
     const notified = await post({ jsonrpc: '2.0', method: 'notifications/initialized' }, { path });
-    assert.equal(notified.status, 204);
+    assert.equal(notified.status, 202);
     assert.equal(notified.text, '');
   }
   assert.deepEqual(counts(), { verified: 0, upstream: 0 });

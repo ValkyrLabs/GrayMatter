@@ -16,7 +16,7 @@ function close(server) {
 
 function request(port, method, path, body, headers = {}) {
   return new Promise((resolve, reject) => {
-    const raw = body === undefined ? '' : JSON.stringify(body);
+    const raw = body === undefined ? '' : Buffer.isBuffer(body) ? body : JSON.stringify(body);
     const req = http.request({
       host: '127.0.0.1',
       port,
@@ -233,6 +233,7 @@ test('public endpoint publishes protected-resource metadata and challenges unaut
   assert.match(denied.headers['www-authenticate'], /oauth-protected-resource/);
   assert.match(denied.headers['www-authenticate'], /memory:read/);
 
+  // A presented invalid credential is still rejected before reading its body.
   const stalled = await stalledRequest(port, '/graymatter/mcp',
     '{"jsonrpc":"2.0","id":"unauthorized-stalled-body",',
     { authorization: 'Basic invalid' });
@@ -409,6 +410,27 @@ test('canonical and compatibility MCP routes initialize and discover only public
     assert.match(initialized.body.result.instructions, /continue the same query and filters with offset=nextOffset/);
     assert.match(initialized.body.result.instructions, /up to three pages total/);
     assert.match(initialized.body.result.instructions, /When the user has chosen GrayMatter as primary memory/);
+    const guidance = initialized.body.result.instructions;
+    assert.match(guidance, /Basic GrayMatter memory operations do not require a ThorAPI deployment/);
+    assert.match(guidance, /public GrayMatter app cannot create custom ThorAPI schemas/);
+    assert.match(guidance, /reconnect the same account only on an explicit authentication challenge/);
+    assert.match(guidance, /active in this conversation/);
+    assert.match(guidance, /before each memory-relevant task or follow-up/i);
+    assert.match(guidance, /two bounded read-only memory_search calls.*limit 5 each.*invariants.*project context/);
+    assert.match(guidance, /unique retrieved record count.*deduplicated by returned memory ID/);
+    const priority = guidance.slice(0, 512);
+    assert.match(priority, /two bounded read-only memory_search calls/);
+    assert.match(priority, /Never call context_compile just for automatic preflight/);
+    assert.match(priority, /unique retrieved record count, deduplicated by returned memory ID/);
+    assert.match(priority, /Do not expose raw memory contents in that status/);
+    assert.match(guidance, /exclude candidates, withheld or metadata-only items/);
+    assert.match(guidance, /Do not expose raw memory contents in that status/);
+    assert.match(guidance, /No matches \(0\).*Unavailable.*Not searched/);
+    assert.match(guidance, /Never call context_compile just for automatic preflight/);
+    assert.match(guidance, /only for explicitly requested, authorized context compilation/);
+    assert.match(guidance, /automatic saving is also authorized/);
+    assert.match(guidance, /never transcripts or secrets/);
+    assert.doesNotMatch(guidance, /context_compile before beginning|Compile bounded task context\.|Reuse current context for unchanged follow-ups/);
     assert.match(initialized.body.result.instructions, /Honor explicit-save-only, pause and do-not-save requests immediately/);
     assert.match(initialized.body.result.instructions, /For first use, an empty search means no matching memory yet/);
     assert.match(initialized.body.result.instructions, /Do not infer the whole account is empty/);
@@ -423,6 +445,110 @@ test('canonical and compatibility MCP routes initialize and discover only public
       assert.doesNotMatch(tool.description, /Do not reinterpret|do not search for deletion candidates/);
     }
   }
+});
+
+test('public MCP completes initialize/notification/list and separates product guidance from availability', async (t) => {
+  const server = publicServer('https://api.example.test/v1', {
+    fetch: () => assert.fail('Discovery must not call an upstream API')
+  });
+  const privateServer = createGrayMatterMcpServer({ publicApp: false, deploymentMode: 'local-dev' });
+  t.after(() => Promise.all([close(server), close(privateServer)]));
+  const port = await listen(server);
+  const localPort = await listen(privateServer);
+  const headers = { origin: 'https://chatgpt.com' };
+  const notification = { jsonrpc: '2.0', method: 'notifications/initialized' };
+
+  for (const path of ['/graymatter/mcp', '/mcp']) {
+    const options = await request(port, 'OPTIONS', path, undefined, { origin: headers.origin });
+    assert.equal(options.status, 204);
+    const initialized = await request(port, 'POST', path, rpc('initialize'), headers);
+    assert.equal(initialized.body.result.protocolVersion, '2025-06-18');
+    const accepted = await request(port, 'POST', path, notification, headers);
+    assert.equal(accepted.status, 202);
+    assert.equal(accepted.body, null);
+    const listed = await request(port, 'POST', path, rpc('tools/list'), headers);
+    assert.deepEqual(listed.body.result.tools, publicTools);
+    const invalid = await request(port, 'POST', path, rpc('tools/list'), { ...headers, authorization: 'Basic invalid' });
+    assert.equal(invalid.status, 401);
+    const denied = await request(port, 'POST', path,
+      rpc('tools/call', { name: 'memory_search', arguments: { query: 'synthetic' } }), headers);
+    assert.equal(denied.status, 401);
+  }
+
+  const localInitialize = await request(localPort, 'POST', '/mcp', rpc('initialize'));
+  assert.match(localInitialize.body.result.instructions, /Signup once/);
+  const localNotification = await request(localPort, 'POST', '/mcp', notification);
+  assert.equal(localNotification.status, 202);
+});
+
+test('public malformed JSON returns a nonretryable client error without dispatch', async (t) => {
+  let upstreamCalls = 0;
+  const server = publicServer('https://api.example.test/v1', {
+    fetch: () => { upstreamCalls++; throw new Error('Unexpected upstream API'); }
+  });
+  t.after(() => close(server));
+  const port = await listen(server);
+  const raw = Buffer.from('{"synthetic":');
+  const headers = { authorization: 'Bearer token-a' };
+  const denied = await request(port, 'POST', '/graymatter/mcp', raw, { authorization: 'Basic invalid' });
+  assert.equal(denied.status, 401);
+
+  for (const auth of [headers, {}]) {
+    for (const invalidBody of [raw, Buffer.from([0xff])]) {
+      const malformed = await request(port, 'POST', '/graymatter/mcp', invalidBody, auth);
+      assert.equal(malformed.status, 400);
+      assert.deepEqual(malformed.body, {
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT', message: 'Invalid JSON body.', retryable: false }
+      });
+      assert.equal(malformed.headers['www-authenticate'], undefined);
+    }
+  }
+  const listed = await request(port, 'POST', '/graymatter/mcp', rpc('tools/list'), headers);
+  assert.equal(listed.status, 200);
+  assert.equal(upstreamCalls, 0);
+});
+
+test('public browser reconnect exposes its OAuth challenge only to allowlisted origins', async (t) => {
+  const seen = [];
+  const server = publicServer('https://api.example.test/v1', {
+    fetch: async (url, options) => {
+      assert.equal(url, 'https://api.example.test/v1/MemoryEntry/query');
+      seen.push(options.headers.Authorization ?? options.headers.authorization);
+      const status = seen.length === 1 ? 401 : seen.length === 2 ? 403 : 200;
+      return Response.json(status === 200 ? [] : { error: 'synthetic upstream error' }, { status });
+    }
+  });
+  t.after(() => close(server));
+  const port = await listen(server);
+  const path = '/graymatter/mcp';
+  const search = rpc('tools/call', { name: 'memory_search', arguments: { query: 'synthetic' } });
+  const allowed = { origin: 'https://chatgpt.com' };
+  const denied = await request(port, 'POST', path, search, allowed);
+  assert.equal(denied.status, 401);
+  assert.equal(denied.headers['access-control-allow-origin'], allowed.origin);
+  assert.equal(denied.headers['access-control-expose-headers'], 'WWW-Authenticate');
+  assert.match(denied.headers['www-authenticate'], /resource_metadata="https:\/\/graymatter\.example\.test\/\.well-known\/oauth-protected-resource\/graymatter\/mcp"/);
+  const unlisted = await request(port, 'POST', path, search, { origin: 'https://other.example.test' });
+  assert.equal(unlisted.status, 403);
+  assert.equal(unlisted.headers['www-authenticate'], undefined);
+  assert.equal(unlisted.headers['access-control-allow-origin'], undefined);
+  assert.equal(unlisted.headers['access-control-expose-headers'], undefined);
+  assert.deepEqual(seen, []);
+
+  const auth = { ...allowed, authorization: 'Bearer token-a' };
+  const expired = await request(port, 'POST', path, search, auth);
+  assert.equal(expired.status, 200);
+  assert.equal(expired.body.result.structuredContent.error.code, 'AUTH_REQUIRED');
+  assert.deepEqual(expired.body.result._meta['mcp/www_authenticate'], [denied.headers['www-authenticate']]);
+  const forbidden = await request(port, 'POST', path, search, auth);
+  assert.equal(forbidden.body.result.structuredContent.error.code, 'FORBIDDEN');
+  assert.equal(forbidden.body.result._meta, undefined);
+  assert.equal(forbidden.headers['www-authenticate'], undefined);
+  const fresh = await request(port, 'POST', path, search, { ...allowed, authorization: 'Bearer token-b' });
+  assert.equal(fresh.body.result.structuredContent.ok, true);
+  assert.deepEqual(fresh.body.result.structuredContent.data, []);
+  assert.deepEqual(seen, ['Bearer token-a', 'Bearer token-a', 'Bearer token-b']);
 });
 
 test('public proxy derives tenancy from validated bearer context and rejects every override channel', async (t) => {
@@ -549,6 +675,86 @@ test('forget requires confirmation, payload limits fail closed, and upstream det
   const failed = await tool('memory_search', { query: 'trigger upstream error' });
   assert.equal(failed.body.result.structuredContent.error.code, 'UPSTREAM_UNAVAILABLE');
   assert.doesNotMatch(JSON.stringify(failed.body), /never-leak|database secret|password=/);
+});
+
+test('hosted memory search records only the trusted denial layer and opaque trace', async t => {
+  const events = [];
+  let queryCalls = 0;
+  let status = 403;
+  const server = publicServer('https://api.example.test/v1', {
+    tokenVerifier(token) {
+      const { claims } = verifier(token);
+      return { claims: { ...claims, scope: token === 'scope-fixture-token' ? 'context:read' : 'memory:read' } };
+    },
+    publicDenialSink: event => events.push(event),
+    fetch: async (url, init) => {
+      assert.equal(String(url), 'https://api.example.test/v1/MemoryEntry/query');
+      assert.equal(init.method, 'POST');
+      queryCalls += 1;
+      return new Response(JSON.stringify(status === 403 ? {
+        message: 'provider-fixture-body',
+        requestId: 'provider-fixture-id',
+        customerId: 'provider-fixture-customer',
+      } : []), { status });
+    },
+  });
+  t.after(() => close(server));
+  const port = await listen(server);
+  const search = token => request(port, 'POST', '/graymatter/mcp',
+    rpc('tools/call', {
+      name: 'memory_search',
+      arguments: { query: 'private-fixture-query', source: 'private-fixture-source' },
+    }, 'caller-fixture-rpc-id'),
+    { authorization: 'Bearer ' + token, 'x-fixture': 'private-fixture-header' });
+
+  const scopeDenied = await search('scope-fixture-token');
+  assert.equal(queryCalls, 0);
+  const apiDenied = await search('api-fixture-token');
+  assert.equal(queryCalls, 1);
+  for (const [response, message] of [
+    [scopeDenied, 'The signed-in user or OAuth grant does not allow this operation.'],
+    [apiDenied, 'The signed-in user is not authorized for this operation.'],
+  ]) {
+    assert.equal(response.status, 200);
+    assert.equal(response.body.result.isError, true);
+    assert.deepEqual(response.body.result.structuredContent, {
+      ok: false, error: { code: 'FORBIDDEN', message, retryable: false },
+    });
+  }
+  assert.deepEqual(events.map(({ traceRef, ...event }) => event), [
+    { event: 'graymatter_public_denial', layer: 'mcp_scope', operation: 'memory_search', code: 'MCP_SCOPE_REQUIRED' },
+    { event: 'graymatter_public_denial', layer: 'api_query', operation: 'memory_search', code: 'API_QUERY_FORBIDDEN' },
+  ]);
+  for (const { traceRef } of events) assert.match(traceRef, /^[a-f0-9-]{36}$/);
+  assert.notEqual(events[0].traceRef, events[1].traceRef);
+  assert.doesNotMatch(JSON.stringify(events), /(?:fixture-|tenant-a|org-tenant-a|user-tenant-a|Bearer)/);
+  status = 200;
+  assert.equal((await search('api-fixture-token')).body.result.structuredContent.ok, true);
+  assert.equal(events.length, 2);
+});
+
+test('hosted memory search returns FORBIDDEN if the denial sink throws or rejects', async t => {
+  let attempts = 0;
+  const server = publicServer('https://api.example.test/v1', {
+    publicDenialSink() {
+      if (++attempts === 1) throw new Error('synthetic synchronous sink failure');
+      return Promise.reject(new Error('synthetic asynchronous sink failure'));
+    },
+    fetch: async () => new Response('{}', { status: 403 }),
+  });
+  t.after(() => close(server));
+  const port = await listen(server);
+  for (let i = 0; i < 2; i++) {
+    const response = await request(port, 'POST', '/graymatter/mcp', rpc('tools/call', {
+      name: 'memory_search', arguments: { query: 'harmless synthetic query' },
+    }), { authorization: 'Bearer token-a' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body.result.structuredContent, {
+      ok: false,
+      error: { code: 'FORBIDDEN', message: 'The signed-in user is not authorized for this operation.', retryable: false },
+    });
+  }
+  assert.equal(attempts, 2);
 });
 
 test('public correction and forget only acknowledge a completed exact-record mutation', async t => {

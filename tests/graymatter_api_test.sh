@@ -1022,7 +1022,7 @@ test_memory_write_access_denied_names_missing_permission() {
   assert_contains "${result}" "GrayMatter access denied for POST /MemoryEntry" "graymatter_api should name the denied operation"
   assert_contains "${result}" "Missing permission: MemoryEntry write authority or memory:write scope" "graymatter_api should identify the missing MemoryEntry write permission"
   assert_contains "${result}" "Trace id: trace-rbac" "graymatter_api should preserve backend trace ids for operator follow-up"
-  assert_contains "${result}" "scripts/gm-replay-deferred" "graymatter_api should provide replay recovery guidance"
+  assert_contains "${result}" "verify the existing account entitlement" "graymatter_api should keep the current account after denied writes"
 }
 
 test_api_docs_access_denied_names_schema_permission() {
@@ -1052,7 +1052,8 @@ test_api_docs_access_denied_names_schema_permission() {
   [[ "${status}" == "22" ]] || fail "graymatter_api should preserve the HTTP failure exit for schema RBAC denial"
   assert_contains "${result}" "GrayMatter access denied for GET /api-docs" "graymatter_api should name the denied api-docs operation"
   assert_contains "${result}" "Missing permission: api-docs/schema read authority or schema:read scope" "graymatter_api should identify schema read permission for api-docs"
-  assert_contains "${result}" "Recovery: grant the account api-docs/schema read access" "graymatter_api should provide schema-specific recovery guidance"
+  assert_contains "${result}" "verify the existing account entitlement" "graymatter_api should keep the current account after denied discovery"
+  [[ "$(grep -c '/api-docs' "${temp_root}/curl.log")" == "1" ]] || fail "denied schema discovery must not be replayed"
   if [[ "${result}" == *"scripts/gm-replay-deferred"* ]]; then
     fail "schema read denials should not suggest replaying deferred writes"
   fi

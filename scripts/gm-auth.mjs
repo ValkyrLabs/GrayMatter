@@ -33,9 +33,13 @@ function thor_windowsHelperCall(thor_action, thor_extra = [], thor_input = '') {
   const thor_shell = process.env.GRAYMATTER_POWERSHELL || 'powershell.exe';
   const thor_result = thor_run(thor_shell, thor_powershellArgs(thor_action, thor_extra), {
     input: thor_input,
+    // SW_HIDE on a GUI helper can suppress its first window. Vault operations
+    // stay hidden; an explicitly requested sign-in window must be visible.
+    windowsHide: thor_action !== 'Prompt',
     stdio: ['pipe', 'pipe', 'pipe']
   });
   if (thor_result.status !== 0) {
+    if (thor_action === 'Prompt' && thor_result.status === 4) throw new Error('GrayMatter sign-in was cancelled.');
     const thor_message = (thor_result.stderr || '').trim();
     throw new Error(thor_message || `Windows credential helper failed (${thor_action}).`);
   }

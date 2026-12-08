@@ -283,6 +283,27 @@ switch ($Action) {
     & $thor_updateLinks
     $thor_form.AcceptButton = $thor_signin
     $thor_form.CancelButton = $thor_cancel
+    # The working area may be smaller than the scaled form (for example 200%
+    # on a 768px-high desktop). Keep actions fixed; scroll account help/content.
+    $thor_content = New-Object System.Windows.Forms.Panel
+    $thor_content.Dock = 'Fill'
+    $thor_content.AutoScroll = $true
+    foreach ($thor_control in @($thor_form.Controls)) {
+      if ($thor_control -ne $thor_signin -and $thor_control -ne $thor_cancel) {
+        $thor_content.Controls.Add($thor_control)
+      }
+    }
+    $thor_actions = New-Object System.Windows.Forms.Panel
+    $thor_actions.Dock = 'Bottom'
+    $thor_actions.Height = 56
+    $thor_signin.SetBounds(380, 13, 80, 30)
+    $thor_cancel.SetBounds(290, 13, 80, 30)
+    $thor_signin.Anchor = 'Bottom, Right'
+    $thor_cancel.Anchor = 'Bottom, Right'
+    $thor_actions.Controls.Add($thor_signin)
+    $thor_actions.Controls.Add($thor_cancel)
+    $thor_form.Controls.Add($thor_content)
+    $thor_form.Controls.Add($thor_actions)
     $thor_form.Topmost = $true
     $thor_form.ResumeLayout($true)
     $thor_form.PerformLayout()
@@ -294,8 +315,10 @@ switch ($Action) {
       }
       $thor_controls = @($thor_user, $thor_password, $thor_signin, $thor_cancel)
       $thor_bounds = @($thor_controls | ForEach-Object {
-        @{ name = $_.Name; enabled = $_.Enabled; x = $_.Left; y = $_.Top; width = $_.Width; height = $_.Height;
-           withinClient = ($_.Left -ge 0 -and $_.Top -ge 0 -and $_.Right -le $thor_form.ClientSize.Width -and $_.Bottom -le $thor_form.ClientSize.Height) }
+        $thor_x = $_.Left; $thor_y = $_.Top; $thor_parent = $_.Parent
+        while ($thor_parent -and $thor_parent -ne $thor_form) { $thor_x += $thor_parent.Left; $thor_y += $thor_parent.Top; $thor_parent = $thor_parent.Parent }
+        @{ name = $_.Name; enabled = $_.Enabled; x = $thor_x; y = $thor_y; width = $_.Width; height = $_.Height;
+           withinClient = ($thor_x -ge 0 -and $thor_y -ge 0 -and ($thor_x + $_.Width) -le $thor_form.ClientSize.Width -and ($thor_y + $_.Height) -le $thor_form.ClientSize.Height) }
       })
       @{ kind = 'in-process-layout'; simulatedScale = $LayoutScale; deviceDpi = $thor_form.DeviceDpi;
          clientWidth = $thor_form.ClientSize.Width; clientHeight = $thor_form.ClientSize.Height;

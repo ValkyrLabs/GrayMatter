@@ -1,0 +1,24 @@
+name: GrayMatter isolated browser auth
+description: Run the real user signup and login flow against a disposable local GrayMatter Cloud stack.
+inputs:
+  web-origin:
+    description: Explicit loopback origin of the Cloud website, built for this test backend.
+    required: true
+  api-origin:
+    description: Explicit loopback origin of the real test API with GrayMatter OAuth enabled.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --ignore-scripts --no-audit --no-fund
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npx --no-install playwright install --with-deps chromium
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        GRAYMATTER_SIGNUP_TEST_WEB_ORIGIN: ${{ inputs.web-origin }}
+        GRAYMATTER_SIGNUP_TEST_API_ORIGIN: ${{ inputs.api-origin }}
+      run: npm run test:isolated

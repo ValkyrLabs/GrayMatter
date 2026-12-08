@@ -37,6 +37,7 @@ const { gzipSync } = require('node:zlib');
         ':(exclude)vscode-extension',':(exclude)artifacts',':(exclude)logs',
         ':(exclude)chatgpt-app-submission.json',':(exclude).codex',':(exclude).aws',
         ':(exclude,glob)**/target/**',':(exclude,glob)**/node_modules/**',
+        ':(exclude,glob)**/*.jar',':(exclude,glob)**/*.skill',':(exclude,glob).run-*/**',
         ':(exclude,glob)**/.env*',':(exclude,glob)**/admin.env'
       ],{cwd:gray,...tarOptions});
     } else {

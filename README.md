@@ -35,6 +35,11 @@ For the repository-hosted Claude Code marketplace, run:
 /plugin install graymatter@graymatter
 ```
 
+For updates, refresh the marketplace and update GrayMatter through `/plugin`.
+The repository package and Anthropic directory version can differ during
+review. Both use the same remote endpoint and the account you connect.
+Installation alone is not sign-in.
+
 ## Try it
 
 - "Remember that I prefer short release notes with links to the tests."

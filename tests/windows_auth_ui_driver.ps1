@@ -30,23 +30,19 @@ if (-not $thor_usable) {
   exit 0
 }
 if ($Mode -eq 'Desktop') { '{"status":"available"}'; exit 0 }
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
-Add-Type -AssemblyName UIAutomationClientsideProviders
-# PowerShell hosts do not always initialize the Framework Win32 proxies. Without
-# them controls can appear as unnamed panes with no Value/Invoke patterns.
-[System.Windows.Automation.ClientSettings]::RegisterClientSideProviders(
-  [UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)
+# Use Windows' native UIA client, not the Framework compatibility proxy loader.
+# Property IDs and pattern IDs are the documented UIAutomationClient.h constants.
+$thor_uia = New-Object -ComObject UIAutomationClient.CUIAutomation
 $thor_deadline = [DateTime]::UtcNow.AddSeconds(30)
 $thor_window = $null
 do {
   # gm-auth launches its real PowerShell helper directly. Never inspect unrelated windows.
   $thor_children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $AuthProcessId" | Where-Object { $_.Name -eq 'powershell.exe' })
   foreach ($thor_child in $thor_children) {
-    $thor_pidCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$thor_child.ProcessId)
-    $thor_titleCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'GrayMatter Sign In')
-    $thor_condition = New-Object System.Windows.Automation.AndCondition($thor_pidCondition, $thor_titleCondition)
-    $thor_window = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $thor_condition)
+    $thor_pidCondition = $thor_uia.CreatePropertyCondition(30002, [int]$thor_child.ProcessId)
+    $thor_titleCondition = $thor_uia.CreatePropertyCondition(30005, 'GrayMatter Sign In')
+    $thor_condition = $thor_uia.CreateAndCondition($thor_pidCondition, $thor_titleCondition)
+    $thor_window = $thor_uia.GetRootElement().FindFirst(2, $thor_condition)
     if ($thor_window) { break }
   }
   if (-not $thor_window) { Start-Sleep -Milliseconds 150 }
@@ -57,26 +53,27 @@ if (-not $thor_window) {
 }
 $thor_elements = @{}
 $thor_required = @(
-  @('GrayMatterUsername', 'GrayMatter username', [System.Windows.Automation.ControlType]::Edit),
-  @('GrayMatterPassword', 'Password for the selected GrayMatter instance', [System.Windows.Automation.ControlType]::Edit),
-  @('GrayMatterSubmit', 'Sign In', [System.Windows.Automation.ControlType]::Button),
-  @('GrayMatterCancel', 'Cancel', [System.Windows.Automation.ControlType]::Button)
+  @('GrayMatterUsername', 'GrayMatter username', 50004),
+  @('GrayMatterPassword', 'Password for the selected GrayMatter instance', 50004),
+  @('GrayMatterSubmit', 'Sign In', 50000),
+  @('GrayMatterCancel', 'Cancel', 50000)
 )
 do {
   $thor_states = @()
   foreach ($thor_requiredControl in $thor_required) {
     $thor_id = $thor_requiredControl[0]
-    $thor_condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $thor_id)
-    $thor_element = $thor_window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $thor_condition)
+    $thor_condition = $thor_uia.CreatePropertyCondition(30011, $thor_id)
+    $thor_element = $thor_window.FindFirst(4, $thor_condition)
     if (-not $thor_element) {
       # .NET Framework WinForms may expose numeric Win32 AutomationIds. Its
       # explicit AccessibleName + control type is the stable fallback.
-      $thor_nameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $thor_requiredControl[1])
-      $thor_typeCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $thor_requiredControl[2])
-      $thor_condition = New-Object System.Windows.Automation.AndCondition($thor_nameCondition, $thor_typeCondition)
-      $thor_element = $thor_window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $thor_condition)
+      $thor_nameCondition = $thor_uia.CreatePropertyCondition(30005, $thor_requiredControl[1])
+      $thor_typeCondition = $thor_uia.CreatePropertyCondition(30003, [int]$thor_requiredControl[2])
+      $thor_condition = $thor_uia.CreateAndCondition($thor_nameCondition, $thor_typeCondition)
+      $thor_element = $thor_window.FindFirst(4, $thor_condition)
     }
-    $thor_usableControl = $thor_element -and -not $thor_element.Current.IsOffscreen -and $thor_element.Current.IsEnabled -and $thor_element.Current.BoundingRectangle.Width -gt 0 -and $thor_element.Current.BoundingRectangle.Height -gt 0
+    $thor_rect = if ($thor_element) { @($thor_element.GetCurrentPropertyValue(30001)) } else { @(0, 0, 0, 0) }
+    $thor_usableControl = $thor_element -and -not $thor_element.CurrentIsOffscreen -and $thor_element.CurrentIsEnabled -and $thor_rect[2] -gt 0 -and $thor_rect[3] -gt 0
     $thor_states += @{ control = $thor_id; found = [bool]$thor_element; usable = [bool]$thor_usableControl }
     if ($thor_usableControl) { $thor_elements[$thor_id] = $thor_element }
   }
@@ -87,12 +84,12 @@ if ($thor_elements.Count -ne 4) {
   $thor_capture = $false
   if ($env:RUNNER_TEMP) {
     Add-Type -AssemblyName System.Drawing
-    $thor_rect = $thor_window.Current.BoundingRectangle
-    $thor_bitmap = New-Object System.Drawing.Bitmap([int]$thor_rect.Width, [int]$thor_rect.Height)
+    $thor_rect = @($thor_window.GetCurrentPropertyValue(30001))
+    $thor_bitmap = New-Object System.Drawing.Bitmap([int]$thor_rect[2], [int]$thor_rect[3])
     $thor_graphics = [System.Drawing.Graphics]::FromImage($thor_bitmap)
     $thor_dc = $thor_graphics.GetHdc()
     try {
-      $thor_capture = [GrayMatterTestDesktop]::PrintWindow([IntPtr]$thor_window.Current.NativeWindowHandle, $thor_dc, 2)
+      $thor_capture = [GrayMatterTestDesktop]::PrintWindow([IntPtr]$thor_window.CurrentNativeWindowHandle, $thor_dc, 2)
     } finally { $thor_graphics.ReleaseHdc($thor_dc); $thor_graphics.Dispose() }
     try {
       if ($thor_capture) {
@@ -102,21 +99,21 @@ if ($thor_elements.Count -ne 4) {
       }
     } finally { $thor_bitmap.Dispose() }
   }
-  $thor_descendants = $thor_window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+  $thor_descendants = $thor_window.FindAll(4, $thor_uia.CreateTrueCondition())
   # Pre-input synthetic UI labels/IDs only, never ValuePattern values.
-  $thor_children = @($thor_descendants | ForEach-Object { @{ class = $_.Current.ClassName; automationId = $_.Current.AutomationId; label = $_.Current.Name; type = $_.Current.ControlType.ProgrammaticName } })
-  @{ status = 'failed'; stage = 'control-readiness'; controls = $thor_states; windowClass = $thor_window.Current.ClassName; children = $thor_children; syntheticWindowCaptured = $thor_capture } | ConvertTo-Json -Depth 4 -Compress
+  $thor_children = @(for ($thor_i = 0; $thor_i -lt $thor_descendants.Length; $thor_i++) { $thor_item = $thor_descendants.GetElement($thor_i); @{ class = $thor_item.CurrentClassName; automationId = $thor_item.CurrentAutomationId; label = $thor_item.CurrentName; type = $thor_item.CurrentControlType } })
+  @{ status = 'failed'; stage = 'control-readiness'; controls = $thor_states; windowClass = $thor_window.CurrentClassName; children = $thor_children; syntheticWindowCaptured = $thor_capture } | ConvertTo-Json -Depth 4 -Compress
   throw 'Required sign-in controls were not visible and usable within the readiness timeout.'
 }
-if (-not $thor_elements['GrayMatterPassword'].Current.IsPassword) { throw 'The password control is not masked.' }
-if ($thor_elements['GrayMatterSubmit'].Current.Name -ne 'Sign In' -or $thor_elements['GrayMatterCancel'].Current.Name -ne 'Cancel') { throw 'Sign-in actions are mislabeled.' }
-$thor_dpi = [GrayMatterTestDesktop]::GetDpiForWindow([IntPtr]$thor_window.Current.NativeWindowHandle)
+if (-not $thor_elements['GrayMatterPassword'].CurrentIsPassword) { throw 'The password control is not masked.' }
+if ($thor_elements['GrayMatterSubmit'].CurrentName -ne 'Sign In' -or $thor_elements['GrayMatterCancel'].CurrentName -ne 'Cancel') { throw 'Sign-in actions are mislabeled.' }
+$thor_dpi = [GrayMatterTestDesktop]::GetDpiForWindow([IntPtr]$thor_window.CurrentNativeWindowHandle)
 if ($Mode -eq 'SignIn') {
   foreach ($thor_pair in @(@('GrayMatterUsername', $thor_fixture.username), @('GrayMatterPassword', $thor_fixture.password))) {
-    $thor_pattern = $thor_elements[$thor_pair[0]].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $thor_pattern = $thor_elements[$thor_pair[0]].GetCurrentPattern(10002)
     $thor_pattern.SetValue([string]$thor_pair[1])
   }
 }
 $thor_action = if ($Mode -eq 'Cancel') { 'GrayMatterCancel' } else { 'GrayMatterSubmit' }
-$thor_elements[$thor_action].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+$thor_elements[$thor_action].GetCurrentPattern(10000).Invoke()
 @{ status = 'passed'; mode = $Mode; controlsVisible = $true; passwordMasked = $true; deviceDpi = $thor_dpi; processScoped = $true } | ConvertTo-Json -Compress

@@ -84,13 +84,18 @@ jobs:
         shell: pwsh
         run: |
           $thor_allErrors = @()
-          foreach ($thor_file in @('.\install.ps1', '.\graymatter-bootstrap.ps1', '.\scripts\gm-activate.ps1', '.\scripts\gm-windows-credential.ps1')) {
+          foreach ($thor_file in @('.\install.ps1', '.\graymatter-bootstrap.ps1', '.\scripts\gm-activate.ps1', '.\scripts\gm-windows-credential.ps1', '.\tests\windows_auth_ui_driver.ps1')) {
             $thor_tokens = $null
             $thor_errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $thor_file), [ref]$thor_tokens, [ref]$thor_errors) | Out-Null
             $thor_allErrors += $thor_errors
           }
           if ($thor_allErrors.Count -gt 0) { throw ($thor_allErrors | Out-String) }
+
+      - name: Verify shipped Windows sign-in layout and interactive controls
+        shell: pwsh
+        timeout-minutes: 8
+        run: node --test tests/windows_auth_dialog.test.mjs
 
   macos-auth-dialog:
     name: macOS Native Sign-In Surface

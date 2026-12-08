@@ -127,7 +127,7 @@
     "test": "node --test test/*.test.cjs",
     "vscode:prepublish": "npm run build",
     "package:vsix": "node scripts/package.cjs",
-    "release:check": "npm run check && npm run build && npm test && npm run package:vsix",
+    "release:check": "npm run build && npm run check && npm test && npm run package:vsix",
     "test:native": "node test/native/run.cjs"
   },
   "devDependencies": {

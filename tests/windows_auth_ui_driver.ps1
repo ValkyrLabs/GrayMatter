@@ -32,7 +32,17 @@ if (-not $thor_usable) {
 if ($Mode -eq 'Desktop') { '{"status":"available"}'; exit 0 }
 # Use Windows' native UIA client, not the Framework compatibility proxy loader.
 # Property IDs and pattern IDs are the documented UIAutomationClient.h constants.
-$thor_uia = New-Object -ComObject UIAutomationClient.CUIAutomation
+# CUIAutomation has no required ProgID/IDispatch. Import the OS type library
+# with the runner's existing Windows SDK so the real IUnknown interfaces are
+# strongly typed; do not substitute a fake accessibility provider.
+$thor_sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows'
+$thor_tlbimp = Get-ChildItem $thor_sdkRoot -Filter TlbImp.exe -Recurse | Where-Object { $_.FullName -match '\\x64\\TlbImp.exe$' } | Select-Object -First 1
+if (-not $thor_tlbimp) { throw 'Windows SDK x64 TlbImp is required for the native UI Automation regression.' }
+$thor_interop = Join-Path ([System.IO.Path]::GetTempPath()) "GrayMatterWindowsUIA-$PID.dll"
+& $thor_tlbimp.FullName (Join-Path $env:WINDIR 'System32\UIAutomationCore.dll') "/out:$thor_interop" /namespace:GrayMatterWindowsUIA /silent | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'The Windows UI Automation type library could not be imported.' }
+Add-Type -Path $thor_interop
+$thor_uia = New-Object GrayMatterWindowsUIA.CUIAutomationClass
 $thor_deadline = [DateTime]::UtcNow.AddSeconds(30)
 $thor_window = $null
 do {
@@ -110,10 +120,11 @@ if ($thor_elements['GrayMatterSubmit'].CurrentName -ne 'Sign In' -or $thor_eleme
 $thor_dpi = [GrayMatterTestDesktop]::GetDpiForWindow([IntPtr]$thor_window.CurrentNativeWindowHandle)
 if ($Mode -eq 'SignIn') {
   foreach ($thor_pair in @(@('GrayMatterUsername', $thor_fixture.username), @('GrayMatterPassword', $thor_fixture.password))) {
-    $thor_pattern = $thor_elements[$thor_pair[0]].GetCurrentPattern(10002)
+    $thor_pattern = [GrayMatterWindowsUIA.IUIAutomationValuePattern]$thor_elements[$thor_pair[0]].GetCurrentPattern(10002)
     $thor_pattern.SetValue([string]$thor_pair[1])
   }
 }
 $thor_action = if ($Mode -eq 'Cancel') { 'GrayMatterCancel' } else { 'GrayMatterSubmit' }
-$thor_elements[$thor_action].GetCurrentPattern(10000).Invoke()
+$thor_invoke = [GrayMatterWindowsUIA.IUIAutomationInvokePattern]$thor_elements[$thor_action].GetCurrentPattern(10000)
+$thor_invoke.Invoke()
 @{ status = 'passed'; mode = $Mode; controlsVisible = $true; passwordMasked = $true; deviceDpi = $thor_dpi; processScoped = $true } | ConvertTo-Json -Compress

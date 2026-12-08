@@ -295,7 +295,7 @@ switch ($Action) {
     }
     $thor_actions = New-Object System.Windows.Forms.Panel
     $thor_actions.Dock = 'Bottom'
-    $thor_actions.Height = 56
+    $thor_actions.Size = New-Object System.Drawing.Size(480, 56)
     $thor_signin.SetBounds(380, 13, 80, 30)
     $thor_cancel.SetBounds(290, 13, 80, 30)
     $thor_signin.Anchor = 'Bottom, Right'

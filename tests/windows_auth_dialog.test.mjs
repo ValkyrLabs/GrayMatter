@@ -22,7 +22,7 @@ function run(command, args, options = {}) {
     child.on('error', reject);
     child.on('close', code => resolveResult({ code, stdout, stderr }));
   });
-  return { child, done };
+  return { child, done, stderr: () => stderr };
 }
 function helper(file, args, input = '') {
   const result = spawnSync('powershell.exe', [...psArgs(file), ...args], { input, encoding: 'utf8', windowsHide: true, timeout: 30000 });
@@ -81,7 +81,8 @@ for (const source of ['.', 'plugins/graymatter']) {
         automation.child.stdin.end(JSON.stringify({ username, password }));
         const result = await automation.done;
         if (result.code !== 0) {
-          t.diagnostic(JSON.stringify({ authExit: auth.child.exitCode, automation: result.stdout.trim(), driverError: result.stderr.replaceAll(password, '[redacted]').replaceAll(session, '[redacted]').slice(-2500) }));
+          const redact = value => value.replaceAll(password, '[redacted]').replaceAll(session, '[redacted]').slice(-2500);
+          t.diagnostic(JSON.stringify({ authExit: auth.child.exitCode, authError: redact(auth.stderr()), automation: result.stdout.trim(), driverError: redact(result.stderr) }));
         }
         assert.equal(result.code, 0, 'Process-scoped Windows UI Automation failed; no credentials are included in this diagnostic');
         const report = JSON.parse(result.stdout.trim());

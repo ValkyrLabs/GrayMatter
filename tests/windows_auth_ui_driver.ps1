@@ -14,6 +14,7 @@ public static class GrayMatterTestDesktop {
   [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr desktop);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool GetUserObjectInformation(IntPtr handle, int index, StringBuilder value, int size, out int needed);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
 }
 '@
 $thor_desktop = [GrayMatterTestDesktop]::OpenInputDesktop(0, $false, 1)
@@ -77,7 +78,28 @@ do {
   if ($thor_elements.Count -lt 4) { Start-Sleep -Milliseconds 150 }
 } until ($thor_elements.Count -eq 4 -or [DateTime]::UtcNow -ge $thor_deadline)
 if ($thor_elements.Count -ne 4) {
-  @{ status = 'failed'; stage = 'control-readiness'; controls = $thor_states } | ConvertTo-Json -Depth 4 -Compress
+  # Capture only this synthetic, pre-input form, never the desktop or other apps.
+  $thor_capture = $false
+  if ($env:RUNNER_TEMP) {
+    Add-Type -AssemblyName System.Drawing
+    $thor_rect = $thor_window.Current.BoundingRectangle
+    $thor_bitmap = New-Object System.Drawing.Bitmap([int]$thor_rect.Width, [int]$thor_rect.Height)
+    $thor_graphics = [System.Drawing.Graphics]::FromImage($thor_bitmap)
+    $thor_dc = $thor_graphics.GetHdc()
+    try {
+      $thor_capture = [GrayMatterTestDesktop]::PrintWindow([IntPtr]$thor_window.Current.NativeWindowHandle, $thor_dc, 2)
+    } finally { $thor_graphics.ReleaseHdc($thor_dc); $thor_graphics.Dispose() }
+    try {
+      if ($thor_capture) {
+        $thor_folder = Join-Path $env:RUNNER_TEMP 'graymatter-signin-evidence'
+        [void][System.IO.Directory]::CreateDirectory($thor_folder)
+        $thor_bitmap.Save((Join-Path $thor_folder "synthetic-dialog-$AuthProcessId.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+      }
+    } finally { $thor_bitmap.Dispose() }
+  }
+  $thor_descendants = $thor_window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+  $thor_classes = @($thor_descendants | ForEach-Object { $_.Current.ClassName } | Select-Object -Unique)
+  @{ status = 'failed'; stage = 'control-readiness'; controls = $thor_states; windowClass = $thor_window.Current.ClassName; childClasses = $thor_classes; syntheticWindowCaptured = $thor_capture } | ConvertTo-Json -Depth 4 -Compress
   throw 'Required sign-in controls were not visible and usable within the readiness timeout.'
 }
 if (-not $thor_elements['GrayMatterPassword'].Current.IsPassword) { throw 'The password control is not masked.' }

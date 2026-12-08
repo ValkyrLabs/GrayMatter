@@ -130,6 +130,26 @@ jobs:
             }
           }
 
+      - name: Exercise packaged Windows sign-in and cancel on the interactive desktop
+        shell: pwsh
+        run: |
+          $gm_archive = Join-Path $env:RUNNER_TEMP 'graymatter-signin-candidate.tar'
+          $gm_extract = Join-Path $env:RUNNER_TEMP 'graymatter-signin-candidate'
+          New-Item -ItemType Directory -Path $gm_extract | Out-Null
+          try {
+            git archive --format=tar "--output=$gm_archive" "$($env:GITHUB_SHA):plugins" graymatter
+            if ($LASTEXITCODE -ne 0) { throw 'Could not archive the shipping Windows plugin.' }
+            tar.exe -xf $gm_archive -C $gm_extract
+            if ($LASTEXITCODE -ne 0) { throw 'Could not extract the shipping Windows plugin.' }
+            $env:GRAYMATTER_WINDOWS_SIGNIN_PACKAGE_ROOT = Join-Path $gm_extract 'graymatter'
+            $env:GRAYMATTER_REQUIRE_RENDERED_WINDOWS_SIGNIN = '1'
+            node --test tests/windows_auth_dialog.test.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Packaged Windows sign-in acceptance failed.' }
+          } finally {
+            Remove-Item -LiteralPath $gm_extract -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $gm_archive -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Verify Windows bootstrap and activation scripts parse
         shell: pwsh
         run: |

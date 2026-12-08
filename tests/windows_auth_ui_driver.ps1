@@ -50,13 +50,35 @@ if (-not $thor_window) {
   throw 'The shipped launcher did not show its sign-in window within 30 seconds.'
 }
 $thor_elements = @{}
-foreach ($thor_id in @('GrayMatterUsername', 'GrayMatterPassword', 'GrayMatterSubmit', 'GrayMatterCancel')) {
-  $thor_condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $thor_id)
-  $thor_element = $thor_window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $thor_condition)
-  if (-not $thor_element -or $thor_element.Current.IsOffscreen -or -not $thor_element.Current.IsEnabled -or $thor_element.Current.BoundingRectangle.Width -le 0 -or $thor_element.Current.BoundingRectangle.Height -le 0) {
-    throw "Required sign-in control is not visible and usable: $thor_id"
+$thor_required = @(
+  @('GrayMatterUsername', 'GrayMatter username', [System.Windows.Automation.ControlType]::Edit),
+  @('GrayMatterPassword', 'Password for the selected GrayMatter instance', [System.Windows.Automation.ControlType]::Edit),
+  @('GrayMatterSubmit', 'Sign In', [System.Windows.Automation.ControlType]::Button),
+  @('GrayMatterCancel', 'Cancel', [System.Windows.Automation.ControlType]::Button)
+)
+do {
+  $thor_states = @()
+  foreach ($thor_requiredControl in $thor_required) {
+    $thor_id = $thor_requiredControl[0]
+    $thor_condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $thor_id)
+    $thor_element = $thor_window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $thor_condition)
+    if (-not $thor_element) {
+      # .NET Framework WinForms may expose numeric Win32 AutomationIds. Its
+      # explicit AccessibleName + control type is the stable fallback.
+      $thor_nameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $thor_requiredControl[1])
+      $thor_typeCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $thor_requiredControl[2])
+      $thor_condition = New-Object System.Windows.Automation.AndCondition($thor_nameCondition, $thor_typeCondition)
+      $thor_element = $thor_window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $thor_condition)
+    }
+    $thor_usableControl = $thor_element -and -not $thor_element.Current.IsOffscreen -and $thor_element.Current.IsEnabled -and $thor_element.Current.BoundingRectangle.Width -gt 0 -and $thor_element.Current.BoundingRectangle.Height -gt 0
+    $thor_states += @{ control = $thor_id; found = [bool]$thor_element; usable = [bool]$thor_usableControl }
+    if ($thor_usableControl) { $thor_elements[$thor_id] = $thor_element }
   }
-  $thor_elements[$thor_id] = $thor_element
+  if ($thor_elements.Count -lt 4) { Start-Sleep -Milliseconds 150 }
+} until ($thor_elements.Count -eq 4 -or [DateTime]::UtcNow -ge $thor_deadline)
+if ($thor_elements.Count -ne 4) {
+  @{ status = 'failed'; stage = 'control-readiness'; controls = $thor_states } | ConvertTo-Json -Depth 4 -Compress
+  throw 'Required sign-in controls were not visible and usable within the readiness timeout.'
 }
 if (-not $thor_elements['GrayMatterPassword'].Current.IsPassword) { throw 'The password control is not masked.' }
 if ($thor_elements['GrayMatterSubmit'].Current.Name -ne 'Sign In' -or $thor_elements['GrayMatterCancel'].Current.Name -ne 'Cancel') { throw 'Sign-in actions are mislabeled.' }

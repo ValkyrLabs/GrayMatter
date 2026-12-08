@@ -32,6 +32,11 @@ if (-not $thor_usable) {
 if ($Mode -eq 'Desktop') { '{"status":"available"}'; exit 0 }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClientsideProviders
+# PowerShell hosts do not always initialize the Framework Win32 proxies. Without
+# them controls can appear as unnamed panes with no Value/Invoke patterns.
+[System.Windows.Automation.ClientSettings]::RegisterClientSideProviders(
+  [UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)
 $thor_deadline = [DateTime]::UtcNow.AddSeconds(30)
 $thor_window = $null
 do {

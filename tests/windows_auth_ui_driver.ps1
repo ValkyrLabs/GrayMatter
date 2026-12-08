@@ -42,7 +42,7 @@ $thor_interop = Join-Path ([System.IO.Path]::GetTempPath()) "GrayMatterWindowsUI
 & $thor_tlbimp.FullName (Join-Path $env:WINDIR 'System32\UIAutomationCore.dll') "/out:$thor_interop" /namespace:GrayMatterWindowsUIA /silent | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'The Windows UI Automation type library could not be imported.' }
 Add-Type -Path $thor_interop
-$thor_uia = New-Object GrayMatterWindowsUIA.CUIAutomationClass
+$thor_uia = [GrayMatterWindowsUIA.IUIAutomation](New-Object GrayMatterWindowsUIA.CUIAutomationClass)
 $thor_deadline = [DateTime]::UtcNow.AddSeconds(30)
 $thor_window = $null
 do {
@@ -51,7 +51,7 @@ do {
   foreach ($thor_child in $thor_children) {
     $thor_pidCondition = $thor_uia.CreatePropertyCondition(30002, [int]$thor_child.ProcessId)
     $thor_titleCondition = $thor_uia.CreatePropertyCondition(30005, 'GrayMatter Sign In')
-    $thor_condition = $thor_uia.CreateAndCondition($thor_pidCondition, $thor_titleCondition)
+    $thor_condition = $thor_uia.CreateAndCondition([GrayMatterWindowsUIA.IUIAutomationCondition]$thor_pidCondition, [GrayMatterWindowsUIA.IUIAutomationCondition]$thor_titleCondition)
     $thor_window = $thor_uia.GetRootElement().FindFirst(2, $thor_condition)
     if ($thor_window) { break }
   }
@@ -79,7 +79,7 @@ do {
       # explicit AccessibleName + control type is the stable fallback.
       $thor_nameCondition = $thor_uia.CreatePropertyCondition(30005, $thor_requiredControl[1])
       $thor_typeCondition = $thor_uia.CreatePropertyCondition(30003, [int]$thor_requiredControl[2])
-      $thor_condition = $thor_uia.CreateAndCondition($thor_nameCondition, $thor_typeCondition)
+      $thor_condition = $thor_uia.CreateAndCondition([GrayMatterWindowsUIA.IUIAutomationCondition]$thor_nameCondition, [GrayMatterWindowsUIA.IUIAutomationCondition]$thor_typeCondition)
       $thor_element = $thor_window.FindFirst(4, $thor_condition)
     }
     $thor_rect = if ($thor_element) { @($thor_element.GetCurrentPropertyValue(30001)) } else { @(0, 0, 0, 0) }

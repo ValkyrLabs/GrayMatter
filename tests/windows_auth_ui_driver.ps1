@@ -45,7 +45,10 @@ do {
   }
   if (-not $thor_window) { Start-Sleep -Milliseconds 150 }
 } until ($thor_window -or [DateTime]::UtcNow -ge $thor_deadline)
-if (-not $thor_window) { throw 'The shipped launcher did not show its sign-in window within 30 seconds.' }
+if (-not $thor_window) {
+  @{ status = 'failed'; stage = 'window-readiness'; helperChildren = $thor_children.Count; authRunning = [bool](Get-Process -Id $AuthProcessId -ErrorAction SilentlyContinue) } | ConvertTo-Json -Compress
+  throw 'The shipped launcher did not show its sign-in window within 30 seconds.'
+}
 $thor_elements = @{}
 foreach ($thor_id in @('GrayMatterUsername', 'GrayMatterPassword', 'GrayMatterSubmit', 'GrayMatterCancel')) {
   $thor_condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $thor_id)

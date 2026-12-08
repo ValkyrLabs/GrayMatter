@@ -34,9 +34,10 @@ test('Windows dialog source and packaged helper remain identical', () => {
 });
 for (const source of ['.', 'plugins/graymatter']) {
   const helperFile = join(root, source, 'scripts/gm-windows-credential.ps1');
-  test(`${source}: real Windows controls fit at simulated 100/150/200% layout scale`, { skip: !windows, timeout: 120000 }, () => {
+  test(`${source}: real Windows controls fit at simulated 100/150/200% layout scale`, { skip: !windows, timeout: 120000 }, t => {
     for (const scale of [100, 150, 200]) {
       const result = JSON.parse(helper(helperFile, ['-Action', 'Prompt', '-InspectLayout', '-LayoutScale', String(scale)]));
+      t.diagnostic(JSON.stringify(result)); // Bounds and masking only; never field values.
       assert.equal(result.kind, 'in-process-layout');
       assert.equal(result.passwordMasked, true);
       assert.equal(result.simulatedScale, scale);
@@ -79,6 +80,9 @@ for (const source of ['.', 'plugins/graymatter']) {
         automation = run('powershell.exe', [...psArgs(driver), '-Mode', mode, '-AuthProcessId', String(auth.child.pid)]);
         automation.child.stdin.end(JSON.stringify({ username, password }));
         const result = await automation.done;
+        if (result.code !== 0) {
+          t.diagnostic(JSON.stringify({ authExit: auth.child.exitCode, automation: result.stdout.trim(), driverError: result.stderr.replaceAll(password, '[redacted]').replaceAll(session, '[redacted]').slice(-2500) }));
+        }
         assert.equal(result.code, 0, 'Process-scoped Windows UI Automation failed; no credentials are included in this diagnostic');
         const report = JSON.parse(result.stdout.trim());
         assert.equal(report.status, 'passed'); // Desktop becoming unavailable mid-test is not a pass.

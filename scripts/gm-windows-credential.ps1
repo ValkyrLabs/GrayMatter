@@ -298,6 +298,7 @@ switch ($Action) {
            withinClient = ($_.Left -ge 0 -and $_.Top -ge 0 -and $_.Right -le $thor_form.ClientSize.Width -and $_.Bottom -le $thor_form.ClientSize.Height) }
       })
       @{ kind = 'in-process-layout'; simulatedScale = $LayoutScale; deviceDpi = $thor_form.DeviceDpi;
+         clientWidth = $thor_form.ClientSize.Width; clientHeight = $thor_form.ClientSize.Height;
          passwordMasked = $thor_password.UseSystemPasswordChar; controls = $thor_bounds } | ConvertTo-Json -Depth 4 -Compress
       return
     }

@@ -88,14 +88,7 @@ VALKYR_API_BASE=http://localhost:8080/v1 GRAYMATTER_LIGHT_MODE=true GRAYMATTER_L
 | Both | `GET /health` | Configured API base, exposed tools and execution limits; not proof every backend operation works. |
 | Both | `GET /health/auth`, `GET /security` | Auth/CORS configuration posture, not a successful user-operation receipt. |
 
-Stdio exposes the private catalog over newline-delimited stdin/stdout and keeps startup logs off stdout. Public initialization notifications use HTTP 202 with an empty body; private notifications and OPTIONS retain HTTP 204.
-
-Hosted public HTTP discovery accepts `initialize`, `tools/list`, and the
-initialization notification without a token. These return only static public
-metadata; every tool call and resource read still requires OAuth. Anonymous
-request bodies are limited to the smaller of 64 KiB or the configured body limit,
-with a five-second read deadline (or an earlier configured execution deadline).
-Presented invalid credentials are rejected even for discovery.
+Stdio exposes the private catalog over newline-delimited stdin/stdout and keeps startup logs off stdout. Initialization notifications over the public and private HTTP MCP routes use HTTP 202 with an empty body; OPTIONS preflight uses HTTP 204.
 
 Hosted public HTTP discovery accepts `initialize`, `tools/list`, and the
 initialization notification without a token. These return only static public

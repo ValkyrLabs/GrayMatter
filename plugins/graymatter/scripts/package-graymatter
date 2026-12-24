@@ -69,6 +69,7 @@ REQUIRED=(
   mcp-server/lib/lite-lifecycle.cjs
   mcp-server/lib/memory-association.cjs
   mcp-server/lib/memory-scan.cjs
+  mcp-server/lib/model-context.cjs
   mcp-server/lib/contribution-report.cjs
   mcp-server/lib/public-context-compile.cjs
   mcp-server/lib/api-content.cjs

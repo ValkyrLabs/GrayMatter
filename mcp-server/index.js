@@ -13,6 +13,7 @@ const { URL } = require('node:url');
 const { scanMemoryEntries, entriesOf, isActiveMemory } = require('./lib/memory-scan.cjs');
 const { contributionReport, CONTRIBUTION_INPUT_SCHEMA, READ_PURPOSES } = require('./lib/contribution-report.cjs');
 const publicContextCompile = require('./lib/public-context-compile.cjs');
+const modelContext = require('./lib/model-context.cjs');
 const publicTypedPath = require('./lib/public-typed-path-discovery.cjs');
 const apiContent = require('./lib/api-content.cjs');
 const mcpVersion = require('./package.json').version;
@@ -924,6 +925,7 @@ const tools = [
         contextPageRef: { type: 'string', minLength: 1, maxLength: 128 },
         pointerRefs: { type: 'array', maxItems: 128, items: { type: 'string', maxLength: 128 } },
         maxItems: { type: 'integer', minimum: 1, maximum: 25 },
+        maxTokens: { type: 'integer', minimum: 256, maximum: 16000 },
         traceId: { type: 'string', maxLength: 128 },
         reason: { type: 'string', maxLength: 256 }
       },
@@ -2168,15 +2170,11 @@ async function callTool(params, context) {
     case 'graymatter_context_hydrate':
       assertNoPrincipalOverrides(args);
       requireString(args.contextPageRef, 'contextPageRef');
-      return execute('graymatter_context_hydrate', () => apiRequest(
-        context, 'POST', 'graymatter_ops/context_page/hydrate', pickDefined({
-          contextPageRef: args.contextPageRef,
-          pointerRefs: args.pointerRefs,
-          maxItems: args.maxItems,
-          traceId: args.traceId,
-          reason: args.reason
-        })
-      ));
+      return execute('graymatter_context_hydrate', async () => {
+        const request = modelContext.hydrationRequest(args);
+        const response = await apiRequest(context, 'POST', 'graymatter_ops/context_page/hydrate', request);
+        return modelContext.selectedHydration(response, request, retrievalReceiptPolicy);
+      });
     case 'graymatter_trajectory_inspect':
       assertNoPrincipalOverrides(args);
       requireString(args.trajectoryId, 'trajectoryId');
@@ -2317,20 +2315,24 @@ async function callTool(params, context) {
       assertNoPrincipalOverrides(args);
       requireString(args.query, 'query');
       return execute(name, async () => {
-        const contextQuery = name === 'get_context' ? getContextQuery(args) : args.query;
-        const recall = await apiRequest(context, 'POST', 'graymatter/omega/recall', omegaQueryPayload({
+        const { query: contextQuery, omittedTurns } = name === 'get_context'
+          ? modelContext.conversationQuery(args) : { query: args.query };
+        const response = await apiRequest(context, 'POST', 'graymatter/omega/recall', omegaQueryPayload({
           ...args,
           query: contextQuery,
           recipe: 'CONVERSATION_CONTEXT'
         }));
-        const contextPageRef = recall?.contextPageRef || recall?.contextPage?.pageRef || recall?.contextPage?.id;
+        const recall = modelContext.conversationRecall(response, retrievalReceiptPolicy, omittedTurns);
+        if (recall.contextWithheld) return { recall, policyAuthority: 'server_owned' };
+        const contextPageRef = recall.contextPageRef;
         requireString(contextPageRef, 'recall.contextPageRef');
-        const promptProjection = await apiRequest(context, 'POST', 'graymatter_ops/context_page/prompt', pickDefined({
+        const prompt = await apiRequest(context, 'POST', 'graymatter_ops/context_page/prompt', pickDefined({
           contextPageRef,
           surface: 'chat',
           task: contextQuery,
           maxTokens: args.maxTokens
         }));
+        const promptProjection = modelContext.checkedPrompt(recall, prompt);
         return name === 'get_context'
           ? {
               recall,
@@ -2711,16 +2713,17 @@ async function callPublicTool(params, context) {
       case 'context_compile': {
         const taskIntent = boundedRequiredString(args.task, 'task', 12000);
         const compileOptions = publicContextCompile.compileOptions(args);
+        const tokenBudget = clampInteger(args.tokenBudget, 4000, 256, 16000);
         const response = await apiRequest(context, 'POST', 'graymatter_ops/context_page/compile', {
           taskIntent,
-          tokenBudget: clampInteger(args.tokenBudget, 4000, 256, 16000),
+          tokenBudget,
           includeProcedures: args.includeProcedures !== false,
           includeRatings: args.includeRatings !== false,
           ...compileOptions
         });
         const typedPair = publicContextCompile.typedPairProjection(response, args);
         const result = minimizePublicReceiptResult(decorateRetrievalReceiptResult(response), true);
-        if (typedPair) {
+        if (typedPair && result.graymatterPolicy?.caveatRequired) {
           // Never return nested generated proof/audit bodies as endpoint context.
           for (const key of Object.keys(result)) {
             if (!['retrievalReceipt', 'graymatterPolicy'].includes(key)) delete result[key];
@@ -2729,6 +2732,11 @@ async function callPublicTool(params, context) {
           Object.assign(result, typedPair);
           result.graymatterPolicy.evidenceClaimScope = typedPair.evidenceClaimScope;
           result.retrievalReceipt.graymatterPolicy.evidenceClaimScope = typedPair.evidenceClaimScope;
+        } else if (!typedPair) {
+          // Reserve room for the JSON envelope and the longest success/caveat prefix.
+          const compact = modelContext.compiled(response, result, taskIntent, PUBLIC_MAX_TEXT_RESULT_BYTES - 256, tokenBudget);
+          if (compact) return publicToolSuccess(compact, publicContextResultMessage(compact), undefined,
+            { wholeSummary: true });
         }
         return publicToolSuccess(result, publicContextResultMessage(result));
       }
@@ -2738,6 +2746,9 @@ async function callPublicTool(params, context) {
             forbidRedirect: true, readResponse: publicContextCompile.readHydrationResponse
           }), args);
         const minimized = minimizePublicReceiptResult(decorateRetrievalReceiptResult(response));
+        if (!minimized.graymatterPolicy?.caveatRequired) {
+          return publicToolSuccess(minimized, publicContextResultMessage(minimized));
+        }
         const result = { retrievalReceipt: minimized.retrievalReceipt, graymatterPolicy: minimized.graymatterPolicy, ...projection };
         delete result.retrievalReceipt.items;
         result.graymatterPolicy.evidenceClaimScope = projection.evidenceClaimScope;
@@ -2835,6 +2846,10 @@ function publicContextResultMessage(result) {
   const policy = result?.graymatterPolicy;
   if (result?.evidenceClaimScope === 'typed_path_and_endpoint_projection_only' && policy?.caveatRequired) {
     return 'Two compact endpoint previews compiled for the original typed path task. Use only the returned path and endpoint claim scope with its caveat; exact projections require authorized owning hydration. This does not authorize execution or arbitrary joined claims.';
+  }
+  const coverage = (result?.retrievalReceipt || result?.receipt)?.coverage;
+  if (policy?.answerAllowed && (coverage?.coverageStatus === 'PARTIAL' || coverage?.missingEntities?.length)) {
+    return 'Context compiled with partial coverage. Identify missing evidence before drawing conclusions.';
   }
   if (policy?.answerAllowed) return 'Task-specific GrayMatter context compiled.';
   if (policy?.caveatRequired) {
@@ -4534,7 +4549,7 @@ function decorateRetrievalReceiptContainer(value, thor_apiBase) {
   const receiptKey = ['receipt', 'retrievalReceipt'].find((key) => value[key]
     && typeof value[key] === 'object' && !Array.isArray(value[key]));
   const receipt = receiptKey ? value[receiptKey] : value;
-  const graymatterPolicy = retrievalReceiptPolicy(receipt);
+  const graymatterPolicy = retrievalReceiptPolicy(receipt, value);
   const thor_inspection = receiptInspectionLink(receipt, thor_apiBase);
   const thor_decorated = graymatterPolicy
     ? receipt === value ? { ...value, graymatterPolicy }
@@ -4546,11 +4561,12 @@ function decorateRetrievalReceiptContainer(value, thor_apiBase) {
   delete (receiptKey ? thor_decorated[receiptKey] : thor_decorated).conflictDiagnostics;
   if (thor_inspection) thor_decorated.graymatterInspection = thor_inspection;
   if (graymatterPolicy && !graymatterPolicy.answerAllowed && !graymatterPolicy.caveatRequired) {
-    const diagnostics = conflictReceiptDiagnostics(receipt);
+    const diagnostics = modelContext.denied(value) ? null : conflictReceiptDiagnostics(receipt);
     const summary = pickDefined({
       receiptId: graymatterPolicy.receiptId, traceId: graymatterPolicy.traceId,
       retrievalStatus: graymatterPolicy.retrievalStatus, answerPolicy: graymatterPolicy.answerPolicy,
       recommendedAction: graymatterPolicy.recommendedAction, graymatterPolicy,
+      ...modelContext.gatedMetadata(receipt, value),
       ...(diagnostics ? {
         conflictDiagnostics: diagnostics,
         quality: isPlainObject(receipt.quality) ? publicFields(receipt.quality, PUBLIC_RECEIPT_SECTIONS.quality) : undefined,
@@ -4565,7 +4581,7 @@ function decorateRetrievalReceiptContainer(value, thor_apiBase) {
   return thor_decorated;
 }
 
-function retrievalReceiptPolicy(receipt) {
+function retrievalReceiptPolicy(receipt, wrapper = receipt) {
   const answerPolicy = firstDefined(receipt.answerPolicy, receipt.answer_policy);
   const retrievalStatus = firstDefined(receipt.retrievalStatus, receipt.retrieval_status);
   const recommendedAction = firstDefined(receipt.recommendedAction, receipt.recommended_action);
@@ -4615,7 +4631,9 @@ function retrievalReceiptPolicy(receipt) {
   const statusAllows = retrievalStatus === 'OK'
     || (answerPolicy === 'ALLOW_WITH_CAVEAT' && caveatStatus.has(retrievalStatus));
   const policyAllows = answerPolicy === 'ALLOW_ANSWER' || answerPolicy === 'ALLOW_WITH_CAVEAT';
-  const useAllowed = policyAllows && statusAllows && actionAllows
+  const denied = modelContext.denied(receipt) || modelContext.denied(wrapper);
+  if (denied && policyAllows && statusAllows && actionAllows) requiredActions.push('verify_retrieval_authorization');
+  const useAllowed = !denied && policyAllows && statusAllows && actionAllows
     && !blockedPolicy.has(answerPolicy) && !blockedStatus.has(retrievalStatus);
   const answerAllowed = useAllowed && answerPolicy === 'ALLOW_ANSWER';
   const caveatRequired = useAllowed && answerPolicy === 'ALLOW_WITH_CAVEAT';
@@ -4986,22 +5004,6 @@ function omegaQueryPayload(args) {
     budgets: args.budgets,
     includeEvaluator: args.includeEvaluator
   });
-}
-
-function getContextQuery(args) {
-  const query = String(args?.query || '').trim();
-  const recentTurns = Array.isArray(args?.recentTurns)
-    ? args.recentTurns
-        .slice(-24)
-        .map((turn) => String(turn || '').trim().slice(0, 4000))
-        .filter(Boolean)
-    : [];
-  if (recentTurns.length === 0) {
-    return query;
-  }
-  return `${query}\n\nRecent conversation turns:\n${recentTurns
-    .map((turn, index) => `${index + 1}. ${turn}`)
-    .join('\n')}`.slice(0, 50000);
 }
 
 function temporalAssertionRecordPayload(args) {
@@ -5753,11 +5755,16 @@ function publicHttpError(error, publicResource) {
   return { status: 500, body: publicErrorEnvelope('INTERNAL_ERROR', 'GrayMatter could not process the request.', true), headers: {} };
 }
 
-function publicToolSuccess(value, text, nextOffset, { coverage, identityOnly = false } = {}) {
+function publicToolSuccess(value, text, nextOffset, { coverage, identityOnly = false, wholeSummary = false } = {}) {
   const structuredContent = {
     ok: true,
     data: compactPublicValue(value)
   };
+  // The compiled projection already fits the byte limit. The generic string
+  // preview could cut off a negation, an entire source, or the evidence fence.
+  if (wholeSummary && value.contextPage) {
+    structuredContent.data.contextPage.compactSummary = value.contextPage.compactSummary;
+  }
   if (nextOffset !== undefined) structuredContent.nextOffset = nextOffset;
   if (coverage !== undefined) structuredContent.coverage = coverage;
 
@@ -6038,12 +6045,7 @@ function minimizePublicReceiptResult(value, preserveContext = false) {
   // Upstream authorization, the stored receipt, and private tool behavior stay intact.
   const derived = retrievalReceiptPolicy(receipt) || {};
   const policy = publicFields(derived, PUBLIC_RECEIPT_SECTIONS.graymatterPolicy);
-  const statusAllows = policy.retrievalStatus === 'OK'
-    || (policy.answerPolicy === 'ALLOW_WITH_CAVEAT' && policy.retrievalStatus === 'PARTIAL_COVERAGE');
-  const actionAllows = !policy.recommendedAction || policy.recommendedAction === 'ANSWER'
-    || (policy.answerPolicy === 'ALLOW_WITH_CAVEAT' && policy.recommendedAction === 'ANSWER_WITH_CAVEAT');
-  policy.answerAllowed = statusAllows && actionAllows && policy.answerPolicy === 'ALLOW_ANSWER';
-  policy.caveatRequired = statusAllows && actionAllows && policy.answerPolicy === 'ALLOW_WITH_CAVEAT';
+  // Keep the full policy decision, including explicit ACL and tenant denials.
   const useAllowed = policy.answerAllowed || policy.caveatRequired;
   policy.disposition = policy.answerAllowed ? 'answer_from_memory_allowed'
     : policy.caveatRequired ? 'answer_with_caveat' : 'do_not_answer_from_memory';

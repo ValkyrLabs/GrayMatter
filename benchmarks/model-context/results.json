@@ -1,0 +1,585 @@
+{
+  "runtime": "v26.5.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "tokenizer": "js-tiktoken 1.0.21 o200k_base",
+  "warmup": 6,
+  "repeats": 40,
+  "results": [
+    {
+      "name": "hosted-4000",
+      "captured": {
+        "structuredMatch": true,
+        "textMatch": true
+      },
+      "receiptParity": true,
+      "before": {
+        "structured": {
+          "chars": 25534,
+          "bytes": 25534,
+          "tokens": 8334
+        },
+        "text": {
+          "chars": 4439,
+          "bytes": 4469,
+          "tokens": 1475
+        },
+        "result": {
+          "chars": 30514,
+          "bytes": 30544,
+          "tokens": 9938
+        },
+        "rpcBytes": 30578,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 0,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": false,
+          "coverageGap": true
+        },
+        "previewTruncated": true,
+        "p50ms": 2.761,
+        "p95ms": 3.611
+      },
+      "after": {
+        "structured": {
+          "chars": 4896,
+          "bytes": 4896,
+          "tokens": 1562
+        },
+        "text": {
+          "chars": 4990,
+          "bytes": 4990,
+          "tokens": 1575
+        },
+        "result": {
+          "chars": 10280,
+          "bytes": 10280,
+          "tokens": 3293
+        },
+        "rpcBytes": 10314,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 2.043,
+        "p95ms": 2.731
+      }
+    },
+    {
+      "name": "hosted-2000",
+      "captured": {
+        "structuredMatch": true,
+        "textMatch": true
+      },
+      "receiptParity": true,
+      "before": {
+        "structured": {
+          "chars": 25539,
+          "bytes": 25539,
+          "tokens": 8288
+        },
+        "text": {
+          "chars": 4439,
+          "bytes": 4469,
+          "tokens": 1454
+        },
+        "result": {
+          "chars": 30519,
+          "bytes": 30549,
+          "tokens": 9871
+        },
+        "rpcBytes": 30583,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 0,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": false,
+          "coverageGap": true
+        },
+        "previewTruncated": true,
+        "p50ms": 2.493,
+        "p95ms": 3.437
+      },
+      "after": {
+        "structured": {
+          "chars": 4896,
+          "bytes": 4896,
+          "tokens": 1550
+        },
+        "text": {
+          "chars": 4990,
+          "bytes": 4990,
+          "tokens": 1563
+        },
+        "result": {
+          "chars": 10280,
+          "bytes": 10280,
+          "tokens": 3269
+        },
+        "rpcBytes": 10314,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.847,
+        "p95ms": 2.599
+      }
+    },
+    {
+      "name": "rules",
+      "receiptParity": true,
+      "before": {
+        "structured": {
+          "chars": 7613,
+          "bytes": 7619,
+          "tokens": 2278
+        },
+        "text": {
+          "chars": 7656,
+          "bytes": 7662,
+          "tokens": 2285
+        },
+        "result": {
+          "chars": 16005,
+          "bytes": 16017,
+          "tokens": 4659
+        },
+        "rpcBytes": 16051,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.882,
+        "p95ms": 2.526
+      },
+      "after": {
+        "structured": {
+          "chars": 2522,
+          "bytes": 2524,
+          "tokens": 803
+        },
+        "text": {
+          "chars": 2616,
+          "bytes": 2618,
+          "tokens": 816
+        },
+        "result": {
+          "chars": 5380,
+          "bytes": 5384,
+          "tokens": 1662
+        },
+        "rpcBytes": 5418,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.828,
+        "p95ms": 2.364
+      }
+    },
+    {
+      "name": "caveat",
+      "receiptParity": true,
+      "before": {
+        "structured": {
+          "chars": 8094,
+          "bytes": 8100,
+          "tokens": 2398
+        },
+        "text": {
+          "chars": 8212,
+          "bytes": 8218,
+          "tokens": 2419
+        },
+        "result": {
+          "chars": 17058,
+          "bytes": 17070,
+          "tokens": 4919
+        },
+        "rpcBytes": 17104,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.783,
+        "p95ms": 2.307
+      },
+      "after": {
+        "structured": {
+          "chars": 2747,
+          "bytes": 2749,
+          "tokens": 858
+        },
+        "text": {
+          "chars": 2865,
+          "bytes": 2867,
+          "tokens": 879
+        },
+        "result": {
+          "chars": 5862,
+          "bytes": 5866,
+          "tokens": 1783
+        },
+        "rpcBytes": 5900,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.764,
+        "p95ms": 2.283
+      }
+    },
+    {
+      "name": "pressure",
+      "receiptParity": true,
+      "before": {
+        "structured": {
+          "chars": 26809,
+          "bytes": 52089,
+          "tokens": 17004
+        },
+        "text": {
+          "chars": 4007,
+          "bytes": 4463,
+          "tokens": 1237
+        },
+        "result": {
+          "chars": 31271,
+          "bytes": 57007,
+          "tokens": 18326
+        },
+        "rpcBytes": 57041,
+        "structuredRetention": {
+          "wholeEvidence": 5,
+          "exactIDs": 5,
+          "rules": 1,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 1,
+          "exactIDs": 5,
+          "rules": 1,
+          "warnings": false,
+          "coverageGap": true
+        },
+        "previewTruncated": true,
+        "p50ms": 2.377,
+        "p95ms": 2.943
+      },
+      "after": {
+        "structured": {
+          "chars": 4650,
+          "bytes": 7262,
+          "tokens": 2236
+        },
+        "text": {
+          "chars": 4768,
+          "bytes": 7380,
+          "tokens": 2257
+        },
+        "result": {
+          "chars": 9701,
+          "bytes": 14925,
+          "tokens": 4540
+        },
+        "rpcBytes": 14959,
+        "structuredRetention": {
+          "wholeEvidence": 2,
+          "exactIDs": 5,
+          "rules": 1,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 2,
+          "exactIDs": 5,
+          "rules": 1,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 2.12,
+        "p95ms": 2.701
+      }
+    },
+    {
+      "name": "low-confidence",
+      "receiptParity": false,
+      "before": {
+        "structured": {
+          "chars": 1076,
+          "bytes": 1076,
+          "tokens": 270
+        },
+        "text": {
+          "chars": 1185,
+          "bytes": 1185,
+          "tokens": 287
+        },
+        "result": {
+          "chars": 2420,
+          "bytes": 2420,
+          "tokens": 578
+        },
+        "rpcBytes": 2454,
+        "structuredRetention": {
+          "wholeEvidence": 0,
+          "exactIDs": 0,
+          "rules": 0,
+          "warnings": false,
+          "coverageGap": false
+        },
+        "textRetention": {
+          "wholeEvidence": 0,
+          "exactIDs": 0,
+          "rules": 0,
+          "warnings": false,
+          "coverageGap": false
+        },
+        "previewTruncated": false,
+        "p50ms": 1.622,
+        "p95ms": 2.025
+      },
+      "after": {
+        "structured": {
+          "chars": 1354,
+          "bytes": 1354,
+          "tokens": 349
+        },
+        "text": {
+          "chars": 1463,
+          "bytes": 1463,
+          "tokens": 366
+        },
+        "result": {
+          "chars": 3012,
+          "bytes": 3012,
+          "tokens": 742
+        },
+        "rpcBytes": 3046,
+        "structuredRetention": {
+          "wholeEvidence": 0,
+          "exactIDs": 0,
+          "rules": 0,
+          "warnings": false,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 0,
+          "exactIDs": 0,
+          "rules": 0,
+          "warnings": false,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.673,
+        "p95ms": 2.204
+      }
+    },
+    {
+      "name": "contradictory-acl",
+      "receiptParity": false,
+      "before": {
+        "structured": {
+          "chars": 7611,
+          "bytes": 7617,
+          "tokens": 2280
+        },
+        "text": {
+          "chars": 7654,
+          "bytes": 7660,
+          "tokens": 2287
+        },
+        "result": {
+          "chars": 16001,
+          "bytes": 16013,
+          "tokens": 4663
+        },
+        "rpcBytes": 16047,
+        "structuredRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 0,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.876,
+        "p95ms": 2.19
+      },
+      "after": {
+        "structured": {
+          "chars": 986,
+          "bytes": 986,
+          "tokens": 247
+        },
+        "text": {
+          "chars": 1095,
+          "bytes": 1095,
+          "tokens": 264
+        },
+        "result": {
+          "chars": 2232,
+          "bytes": 2232,
+          "tokens": 532
+        },
+        "rpcBytes": 2266,
+        "structuredRetention": {
+          "wholeEvidence": 0,
+          "exactIDs": 0,
+          "rules": 0,
+          "warnings": false,
+          "coverageGap": false
+        },
+        "textRetention": {
+          "wholeEvidence": 0,
+          "exactIDs": 0,
+          "rules": 0,
+          "warnings": false,
+          "coverageGap": false
+        },
+        "previewTruncated": false,
+        "p50ms": 1.723,
+        "p95ms": 1.994
+      }
+    },
+    {
+      "name": "native",
+      "before": {
+        "text": {
+          "chars": 8362,
+          "bytes": 8370,
+          "tokens": 2554
+        },
+        "result": {
+          "chars": 9065,
+          "bytes": 9073,
+          "tokens": 2659
+        },
+        "rpcBytes": 9107,
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.705,
+        "p95ms": 2.086
+      },
+      "after": {
+        "text": {
+          "chars": 3467,
+          "bytes": 3469,
+          "tokens": 1121
+        },
+        "result": {
+          "chars": 3779,
+          "bytes": 3781,
+          "tokens": 1171
+        },
+        "rpcBytes": 3815,
+        "textRetention": {
+          "wholeEvidence": 3,
+          "exactIDs": 3,
+          "rules": 2,
+          "warnings": true,
+          "coverageGap": true
+        },
+        "previewTruncated": false,
+        "p50ms": 1.76,
+        "p95ms": 2.156
+      }
+    }
+  ]
+}

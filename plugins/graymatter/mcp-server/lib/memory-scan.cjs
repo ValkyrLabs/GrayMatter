@@ -81,14 +81,15 @@ async function scanMemoryEntries(thor_fetch, thor_options = {}) {
   return { entries: [...thor_entries.values()], coverage: thor_coverage };
 }
 
-// Refill a slot as soon as a full decision page lands. Keep at most one
-// extra window of out-of-order results behind a straggler. Short pages can
-// mean a server-side cap, so drain that window before requesting more.
+// A page GET can debit a read. Start the next group only when the last
+// position in this one returned data, even if earlier slots have freed up.
+// A short page can indicate a server-side cap, so drain before continuing.
 async function* orderedPages(fetchPage, filter, coverage, deadline) {
   const { concurrency, maxPages, pageSize } = coverage;
   const pipeline = coverage.requestedType === 'decision';
   const active = new Map(), ready = new Map();
-  let cursor = 0, stop = false, drain = false, denial;
+  const pending = [];
+  let cursor = 0, stopBefore = maxPages, drain = false, denial;
   let previousFull = false, probeTail = false;
 
   async function read(page) {
@@ -98,11 +99,13 @@ async function* orderedPages(fetchPage, filter, coverage, deadline) {
         `MemoryEntry?page=${page}&size=${pageSize}&sort=id,asc${filter}`);
       phase = 'page_response';
       const batch = entriesOf(payload);
-      if (!batch.length || payload.last === true || payload.hasNext === false) stop = true;
-      if (batch.length < pageSize) drain = true;
+      if (!batch.length || payload.last === true || payload.hasNext === false) {
+        stopBefore = Math.min(stopBefore, page);
+      }
+      if (batch.length && batch.length < pageSize) drain = true;
       return { page, payload, batch };
     } catch (error) {
-      stop = true;
+      stopBefore = Math.min(stopBefore, page);
       if ([401, 403].includes(error?.status)) denial = error;
       return { page, error, phase };
     }
@@ -111,18 +114,31 @@ async function* orderedPages(fetchPage, filter, coverage, deadline) {
   try {
     while (cursor < maxPages) {
       if (!active.size) drain = false;
-      if (!stop && !drain && (pipeline || !active.size)) {
+      if (!denial && !drain && (pipeline || !active.size)
+          && (pending.length ? pending[0] : coverage.requestedPages) < stopBefore) {
         if (Date.now() >= deadline) {
-          stop = true;
+          stopBefore = 0;
           coverage.reason = 'time_budget';
         } else {
           // A full page followed by a short one often signals the tail.
           // Verify it with a single read. Repeated short pages can instead
           // mean the service caps page size, so resume the normal window.
           const width = probeTail ? 1 : concurrency;
-          while (active.size < width && coverage.requestedPages < maxPages
-              && coverage.requestedPages < cursor + 2 * concurrency && !stop) {
-            const page = coverage.requestedPages++;
+          while (active.size < width && !denial) {
+            if (!pending.length) {
+              const first = coverage.requestedPages;
+              if (first >= stopBefore || active.has(first - 1)) break;
+              const end = Math.min(maxPages, first + concurrency);
+              for (let page = first; page < end; page++) pending.push(page);
+              // Prioritize the boundary that gates the next group. An
+              // empty boundary still requires every earlier page.
+              if (pipeline && first && !probeTail && pending.length > 1) {
+                pending.unshift(pending.pop());
+              }
+            }
+            if (pending[0] >= stopBefore || pending[0] >= cursor + 2 * concurrency) break;
+            const page = pending.shift();
+            coverage.requestedPages++;
             active.set(page, read(page));
           }
         }

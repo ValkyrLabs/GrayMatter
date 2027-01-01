@@ -9,24 +9,24 @@
       "scanner": "aed96e112ff3cfae2eec34e68a095f211968ee33bae0901935e05900c915bd0c",
       "first": {
         "n": 24,
-        "p50ms": 423.9,
-        "p95ms": 427.07,
+        "p50ms": 424.23,
+        "p95ms": 432.59,
         "minPages": 32,
         "maxPages": 32,
         "maxActive": 4
       },
       "second": {
         "n": 24,
-        "p50ms": 366.37,
-        "p95ms": 373.43,
+        "p50ms": 367.83,
+        "p95ms": 381.82,
         "minPages": 32,
         "maxPages": 32,
         "maxActive": 4
       },
       "overlap": {
         "n": 1,
-        "p50ms": 379.71,
-        "p95ms": 379.71,
+        "p50ms": 366.81,
+        "p95ms": 366.81,
         "minPages": 64,
         "maxPages": 64,
         "maxActive": 8
@@ -34,27 +34,27 @@
     },
     {
       "index": "9f15018894ab877488b73353123e8cc6fb0cd8b9cbd6e781a718bb83e9d3a53d",
-      "scanner": "0930c0abeca8f43e45c1d7faf9164fe32dee6f024d6341d2bd8f92a5ec25ab69",
+      "scanner": "fd95cc710068358134a76002e421fdb7645c97931cfdc072ee5a6cb41e950911",
       "first": {
         "n": 24,
-        "p50ms": 373.45,
-        "p95ms": 376.98,
+        "p50ms": 373.43,
+        "p95ms": 382.33,
         "minPages": 32,
         "maxPages": 32,
         "maxActive": 4
       },
       "second": {
         "n": 24,
-        "p50ms": 321.86,
-        "p95ms": 327.4,
+        "p50ms": 362.56,
+        "p95ms": 377.93,
         "minPages": 32,
         "maxPages": 32,
         "maxActive": 4
       },
       "overlap": {
         "n": 1,
-        "p50ms": 335.7,
-        "p95ms": 335.7,
+        "p50ms": 363.71,
+        "p95ms": 363.71,
         "minPages": 32,
         "maxPages": 32,
         "maxActive": 4

@@ -199,8 +199,11 @@ invariant still makes `readyToProceed=false`; invariant text is not shortened.
 
 Decision scans keep at most four reads in flight and buffer at most two
 windows of pending and completed pages together. Pages are consumed in order.
-A short page slows prefetch until its window drains. Only an explicit end or
-an empty page completes a scan. Denials on any issued page take precedence.
+Each page can cost a read credit. The next group waits for data at the last
+position of the current group, so a slow terminal page cannot trigger an
+extra group. A short page slows prefetch until its window drains. Only an
+explicit end or an empty page completes a scan. Denials on any issued page
+take precedence.
 Simultaneous stdio preflights on the same authenticated connection can join
 during the status check. They rank separately. Once the scan starts, new
 requests must validate and read again. No completed results are cached.

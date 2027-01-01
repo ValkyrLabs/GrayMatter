@@ -23,15 +23,21 @@ version and source hashes in baseline and candidate order.
 
 | Trace | Baseline p50 | Candidate p50 | Baseline p95 | Candidate p95 |
 | --- | ---: | ---: | ---: | ---: |
-| First read | 423.90 | 373.45 | 427.07 | 376.98 |
-| Repeat read | 366.37 | 321.86 | 373.43 | 327.40 |
+| First read | 424.23 | 373.43 | 432.59 | 382.33 |
+| Repeat read | 367.83 | 362.56 | 381.82 | 377.93 |
 
 Both traces used 32 distinct page requests per call and at most four active
 reads. In a separate pair of simultaneous calls on one connection, total reads
 went from 64 to 32 and peak concurrency from eight to four. Only callers
 waiting on the same status check can join. A later call starts a fresh scan.
-Timing can occasionally allow speculative reads beyond the last nonempty page.
-Coverage counts requested and consumed pages separately.
+The observed repeat-read difference is small enough to be sensitive to noise.
+
+Live list requests can debit credits per page. Run this benchmark offline.
+A delayed empty page at a group boundary used to allow the first read of the
+next group. The scanner now waits for that boundary, then overlaps the next
+group with earlier pages still in flight. It still may issue reads past the
+end within the final group. Coverage counts requested and consumed pages
+separately. The replay checks the number of reads as well as evidence.
 
 Every run checks identical returned evidence, first rank for a rule on the
 last nonempty page, 3,058 scanned rows, zero duplicates, 853 omitted rules

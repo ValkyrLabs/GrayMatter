@@ -98,6 +98,7 @@ function client(arm) {
       assert.equal(stats.active, 0);
       assert.ok(stats.peak <= 4 * (arm ? 1 : count));
       assert.equal(new Set(stats.pages).size, stats.pages.length / (arm ? 1 : count));
+      assert.equal(stats.pages.length, 32 * (arm ? 1 : count));
       assert.equal(stats.status, arm ? 1 : count);
       const evidence = replies.map((r) => {
         assert.equal(r.error, undefined);

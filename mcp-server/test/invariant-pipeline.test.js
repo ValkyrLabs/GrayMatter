@@ -50,6 +50,55 @@ test('decision pages reuse free slots while a low page is slow, without unbounde
   );
 });
 
+test('a slow window boundary cannot launch another group of metered reads', async () => {
+  for (const end of [3, 7, 11]) {
+    const slow = latch(),
+      calls = [];
+    const result = scanMemoryEntries(
+      async (path) => {
+        const page = pageNo(path);
+        calls.push(page);
+        if (page === end) await slow.promise;
+        return page < end ? full(page) : [];
+      },
+      { type: 'decision' },
+    );
+    await tick();
+    const pending = [...calls];
+    slow.release();
+    const { coverage, entries } = await result;
+    assert.ok(pending.includes(end));
+    assert.ok(pending.every((page) => page <= end));
+    assert.equal(coverage.complete, true);
+    assert.equal(coverage.requestedPages, end + 1);
+    assert.equal(entries.length, end * 100);
+  }
+});
+
+test('every tail position keeps the original page budget and the complete ordered prefix', async () => {
+  for (const concurrency of [1, 2, 3, 4]) {
+    for (let end = 0; end <= 13; end++) {
+      const calls = new Set();
+      const result = await scanMemoryEntries(
+        async (path) => {
+          const page = pageNo(path);
+          calls.add(page);
+          if (page % concurrency !== concurrency - 1) await tick();
+          return page < end ? full(page) : [];
+        },
+        { type: 'decision', concurrency },
+      );
+      assert.equal(result.coverage.complete, true);
+      assert.equal(result.coverage.requestedPages, calls.size);
+      assert.ok(calls.size <= Math.ceil((end + 1) / concurrency) * concurrency);
+      assert.deepEqual(
+        result.entries.map((r) => r.id),
+        Array.from({ length: end * 100 }, (_, i) => String(i)),
+      );
+    }
+  }
+});
+
 test('a delayed denial on a speculative page wins over the preceding empty page', async () => {
   const slow = latch();
   let finished = false;

@@ -35,9 +35,14 @@ export async function authState(thor_token, thor_candidateApiBase = thor_apiBase
         const thor_principal = await thor_response.json();
         return String(thor_principal?.username || '').toLowerCase() === thor_connection.username.toLowerCase() ? 'valid' : 'invalid';
       }
+      const session = await thor_response.json();
+      if (session?.authenticated === false) return 'invalid';
+      if (session?.authenticated !== true || !session.username) return 'unavailable';
+      if (thor_connection?.username && session.username.toLowerCase() !== thor_connection.username.toLowerCase()) return 'forbidden';
       return 'valid';
     }
-    if (thor_response.status === 401 || thor_response.status === 403) return 'invalid';
+    if (thor_response.status === 403) return 'forbidden';
+    if (thor_response.status === 401) return 'invalid';
     return 'unavailable';
   } catch {
     return 'unavailable';
@@ -78,6 +83,7 @@ async function main() {
   }
   let thor_token = readStoredToken(thor_connection);
   let thor_authStateValue = thor_connection.blended ? 'valid' : await authState(thor_token, thor_connection.apiBase, thor_connection);
+  if (thor_authStateValue === 'forbidden') throw new Error('The connected account cannot access this service. Check its existing permissions.');
   if (thor_authStateValue === 'unavailable') {
     thor_log('session validation is temporarily unavailable; continuing with the stored session');
   }
@@ -100,7 +106,7 @@ async function main() {
     thor_connection = resolveConnection(process.env, { preferSaved: true });
     thor_token = readStoredToken(thor_connection);
     thor_authStateValue = await authState(thor_token, thor_connection.apiBase, thor_connection);
-    if (thor_authStateValue === 'missing' || thor_authStateValue === 'invalid') throw new Error('GrayMatter could not verify the new session.');
+    if (thor_authStateValue !== 'valid') throw new Error('GrayMatter could not verify the new session.');
   }
 
   const thor_env = { ...connectionEnvironment(thor_connection), VALKYR_AUTH_TOKEN: thor_token };

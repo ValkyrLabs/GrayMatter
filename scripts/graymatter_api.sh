@@ -462,6 +462,7 @@ replace_keychain_secret() {
 }
 
 run_login() {
+  [[ "${GRAYMATTER_SKIP_AUTH_REISSUE:-false}" != "true" ]] || return 1
   local login_cmd="${GRAYMATTER_LOGIN_COMMAND:-${SCRIPT_DIR}/gm-login}"
   if [[ ! -x "$login_cmd" ]]; then
     login_cmd="$(command -v gm-login 2>/dev/null || true)"
@@ -728,6 +729,18 @@ request_is_replay_safe() {
   esac
 }
 
+# Preserve the shared transport policy for other operator workflows.
+# An ambiguous memory mutation must be reconciled before a user retries it.
+auth_reissue_allowed() {
+  local endpoint="${PATH_PART#/}"
+  endpoint="${endpoint%%\?*}"
+  case "$endpoint" in
+    MemoryEntry/query) [[ "$METHOD_UPPER" == "POST" ]] || request_is_transient_retry_safe ;;
+    MemoryEntry|MemoryEntry/*|memory/*|graymatter/*) request_is_transient_retry_safe ;;
+    *) return 0 ;;
+  esac
+}
+
 request_is_transient_retry_safe() {
   case "$METHOD_UPPER" in
     GET|HEAD|OPTIONS)
@@ -826,6 +839,7 @@ extract_token_from_login_response() {
 }
 
 refresh_token() {
+  [[ "${GRAYMATTER_SKIP_AUTH_REISSUE:-false}" != "true" ]] || return 1
   if [[ -z "$USERNAME" || -z "$PASSWORD" ]]; then
     return 1
   fi
@@ -1084,7 +1098,8 @@ fi
 resolve_tenant_id >/dev/null
 perform_request
 
-if [[ "${GRAYMATTER_SKIP_AUTH_REISSUE:-false}" != "true" && "$HTTP_STATUS" == "401" ]]; then
+if [[ "${GRAYMATTER_SKIP_AUTH_REISSUE:-false}" != "true" && "$HTTP_STATUS" == "401" && "$LIGHT_MODE" != "true" ]] \
+    && auth_reissue_allowed; then
   if refresh_token; then
     perform_request
   elif run_login && [[ -n "$TOKEN" ]]; then

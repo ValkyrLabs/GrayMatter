@@ -163,7 +163,8 @@ token_live_state() {
 
   case "$code" in
     2*) printf 'valid\n' ;;
-    401|403) printf 'invalid\n' ;;
+    401) printf 'invalid\n' ;;
+    403) printf 'forbidden\n' ;;
     *) printf 'unknown\n' ;;
   esac
 }
@@ -244,6 +245,8 @@ case "$TOKEN_LIVE_STATE" in
     [[ "$TOKEN_LIVE_STATE" != "invalid" ]] || fail "GrayMatter auth token is stale or replaced according to ${BASE%/}/auth/me, and automatic re-login did not refresh it."
     ;;
 esac
+[[ "$TOKEN_LIVE_STATE" != "forbidden" ]] || fail "GrayMatter denied access (HTTP 403). Check the selected account and its existing permissions."
+[[ "$TOKEN_LIVE_STATE" != "unknown" ]] || fail "GrayMatter session validation is temporarily unavailable. The saved session was preserved."
 pass "GrayMatter auth live state: ${TOKEN_LIVE_STATE}"
 
 if curl --silent --show-error --fail --max-time 10 "$BASE" >/dev/null 2>&1; then

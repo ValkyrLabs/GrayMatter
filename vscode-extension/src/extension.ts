@@ -105,7 +105,8 @@ export async function activate(context: vscode.ExtensionContext) {
     let response: Response;
     try { response = await fetch(`${connection.apiBase}/auth/me`, { headers: { Authorization: `Bearer ${token}` }, redirect: "manual", signal: AbortSignal.timeout(8000) }); }
     catch { throw new Error(`Cannot reach hosted GrayMatter at ${connection.apiBase}. Check the connection and selected server, then retry Verify Connection.`); }
-    if (response.status === 401 || response.status === 403) return false;
+    if (response.status === 401) return false;
+    if (response.status === 403) throw new Error("Hosted GrayMatter denied access (HTTP 403). Check the selected account and its existing permissions.");
     if (!response.ok) throw new Error(`Hosted GrayMatter at ${connection.apiBase} returned HTTP ${response.status}. Check the service and configured API URL, then retry Verify Connection.`);
     let session: { authenticated?: boolean; username?: string };
     try { session = await response.json(); }

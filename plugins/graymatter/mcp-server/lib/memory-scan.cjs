@@ -82,8 +82,13 @@ async function scanMemoryEntries(thor_fetch, thor_options = {}) {
         thor_coverage.reason = 'invalid_entry';
         return { entries: [...thor_entries.values()], coverage: { ...thor_coverage, scanned: thor_entries.size, durationMs: Date.now() - thor_started } };
       }
-      if (thor_entries.has(thor_entry.id)) thor_coverage.duplicates += 1;
-      else thor_added += 1;
+      if (thor_entries.has(thor_entry.id)) {
+        thor_coverage.duplicates += 1;
+        const prior = thor_entries.get(thor_entry.id);
+        if (!isActiveMemory(prior)) continue;
+        if (isActiveMemory(thor_entry) && Date.parse(prior.lastModifiedDate || prior.createdDate)
+            > Date.parse(thor_entry.lastModifiedDate || thor_entry.createdDate)) continue;
+      } else thor_added += 1;
       thor_entries.set(thor_entry.id, thor_entry);
     }
     if (thor_added === 0) {
@@ -126,15 +131,72 @@ function pageFailure(error, page, phase) {
   return failure;
 }
 
-function isActiveMemory(thor_entry) {
-  const thor_tags = (thor_entry.tags || []).map(thor_tag => String(thor_tag?.name || thor_tag).toLowerCase());
-  return thor_entry.trashed !== true
-    && !thor_entry.supersededByRef
-    && !['superseded', 'retracted', 'archived', 'obsolete'].includes(String(thor_entry.status || '').toLowerCase())
-    && !thor_tags.some(thor_tag => ['superseded', 'retracted', 'obsolete', 'status:superseded', 'status:retracted'].includes(thor_tag));
+const inactive = new Set(['superseded', 'retracted', 'archived', 'obsolete', 'expired', 'deleted', 'trashed']);
+
+function isActiveMemory(entry) {
+  if (!entry || entry.trashed === true || entry.supersededByRef
+      || inactive.has(String(entry.status || '').trim().toLowerCase())) return false;
+  const tags = Array.isArray(entry.tags) ? entry.tags : [];
+  return !tags.some(tag => inactive.has(String(tag?.name || tag).trim().toLowerCase().replace(/^status:/, '')));
 }
 
-module.exports = { scanMemoryEntries, entriesOf, isActiveMemory };
+// Preserve the server order and pagination positions. A lifecycle tombstone
+// takes precedence over another version of that ID in the same window.
+function activeWindow(entries, offset = 0, limit = entries.length) {
+  const removed = new Set(entries.filter(row => row?.id && !isActiveMemory(row)).map(row => row.id));
+  const seen = new Set();
+  return entries.slice(0, offset + limit).filter((entry, index) => {
+    if (!isActiveMemory(entry) || removed.has(entry.id) || seen.has(entry.id)) return false;
+    if (entry.id) seen.add(entry.id);
+    return index >= offset;
+  });
+}
+
+const glue = new Set('a an and are as at be before by can do does for from how i in is it my of on or over should the their them they this to under use using via we what when where which with would'.split(' '));
+function words(value) {
+  const tokens = String(value).normalize('NFKC').replace(/(\p{Ll})(\p{Lu})(?=\p{Ll})/gu, '$1 $2')
+    .toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  // English singular/plural variants. Leave acronyms, numbers and non-Latin
+  // identifiers alone, and never rewrite the actual task sent to the API.
+  return tokens.map(word => /^[a-z]{4,}[^sui]s$/.test(word) ? word.slice(0, -1) : word);
+}
+
+// Score only within the eligible scope. Rare whole terms distinguish an
+// actual project identifier from common vocabulary and substring collisions.
+function rankMemoryEntries(entries, query, preflight = false) {
+  const terms = new Set(words(query).filter(word => !glue.has(word)));
+  const frequency = new Map();
+  const rows = entries.map(entry => {
+    const tags = (Array.isArray(entry.tags) ? entry.tags : []).map(tag => String(tag?.name || tag)).sort();
+    const body = [entry.title, entry.text, entry.content, entry.summary, entry.description].filter(Boolean);
+    const hits = new Set(words([...body, ...tags].join(' ')).filter(term => terms.has(term)));
+    for (const term of hits) frequency.set(term, (frequency.get(term) || 0) + 1);
+    return { entry, hits, length: body.join(' ').length, key: body.length ? JSON.stringify([entry.sourceChannel, entry.source, entry.type, tags, body]) : entry.id };
+  });
+  for (const row of rows) {
+    let score = 0;
+    for (const hit of row.hits) score += 1 + Math.log((rows.length + 1) / (frequency.get(hit) + 1));
+    row.score = Math.round(score * 100);
+  }
+  const date = e => Date.parse(e.lastModifiedDate || e.updatedAt || e.createdDate) || 0;
+  rows.sort((a, b) => b.score - a.score || date(b.entry) - date(a.entry)
+    || a.length - b.length || String(a.entry.id).localeCompare(String(b.entry.id)));
+  const seen = new Set(), unique = [], repeated = [];
+  // A single shared word in a longer question yields unrelated citations.
+  // Preserve short lookups and every applicable preflight decision.
+  const minimumHits = terms.size >= 4 ? 2 : 1;
+  for (const {entry, hits, score, key} of rows) {
+    if (!preflight && hits.size < minimumHits) continue;
+    const result = preflight ? { ...entry, preflightScore: score } : entry;
+    (seen.has(key) ? repeated : unique).push(result);
+    seen.add(key);
+  }
+  // Preflight counts every distinct eligible ID, even when the text is
+  // identical. A bounded preview cannot turn omitted decisions into clearance.
+  return preflight ? unique.concat(repeated) : unique;
+}
+
+module.exports = { scanMemoryEntries, entriesOf, isActiveMemory, activeWindow, rankMemoryEntries };
 
 if (require.main === module) {
   const { execFile } = require('node:child_process');

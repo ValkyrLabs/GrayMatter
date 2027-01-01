@@ -102,6 +102,17 @@ test('standalone provider uses the shipped MCP runtime and scoped hosted account
     await t.test('a different authenticated account is rejected before exposing tools',async()=>{
       account='other-account'; await assert.rejects(commands.get('graymatter.verifyConnection')(),/not authenticated for this account/); assert.equal(loginCount,1); account='fixture-hosted';
     });
+    await t.test('permission denial preserves the selected session without another login', async () => {
+      const before = prompts.length;
+      authStatus = 403;
+      try {
+        for (const action of ['graymatter.connectHosted', 'graymatter.verifyConnection']) {
+          await assert.rejects(commands.get(action)(), /HTTP 403.*permissions/);
+        }
+        assert.equal(prompts.length, before);
+        assert.equal(loginCount, 1);
+      } finally { authStatus = 200; }
+    });
     await t.test('unavailable hosted service reports its status without another sign-in prompt',async()=>{
       const before=prompts.length;authStatus=503;await assert.rejects(commands.get('graymatter.verifyConnection')(),/HTTP 503.*Check the service/);assert.equal(prompts.length,before);assert.equal(loginCount,1);authStatus=200;
     });

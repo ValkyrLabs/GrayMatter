@@ -201,7 +201,8 @@ token_live_state() {
     "$API_BASE/auth/me" 2>/dev/null || true)"
   case "$code" in
     2*) printf 'valid\n' ;;
-    401|403) printf 'invalid\n' ;;
+    401) printf 'invalid\n' ;;
+    403) printf 'forbidden\n' ;;
     *) printf 'unknown\n' ;;
   esac
 }
@@ -288,7 +289,11 @@ fi
 TOKEN_STATE="$(token_health_state "$TOKEN")"
 TOKEN_LIVE_STATE="$(token_live_state "$TOKEN")"
 TOKEN_PERMISSION_STATE="$(token_permission_state "$TOKEN")"
-TENANT_CONTEXT_JSON="$(tenant_schema_context_json "$TOKEN")"
+if [[ "$TOKEN_LIVE_STATE" == "forbidden" || "$TOKEN_LIVE_STATE" == "invalid" ]]; then
+  TENANT_CONTEXT_JSON="$(jq -nc --arg state "$TOKEN_LIVE_STATE" '{ready:false,tenantSchemaContext:$state,schemaName:null}')"
+else
+  TENANT_CONTEXT_JSON="$(tenant_schema_context_json "$TOKEN")"
+fi
 TENANT_CONTEXT_STATE="$(jq -r '.tenantSchemaContext // "unknown"' <<<"$TENANT_CONTEXT_JSON")"
 TENANT_CONTEXT_READY="$(jq -r '.ready // false' <<<"$TENANT_CONTEXT_JSON")"
 TENANT_CONTEXT_SCHEMA="$(jq -r '.schemaName // ""' <<<"$TENANT_CONTEXT_JSON")"
@@ -319,6 +324,8 @@ fi
 SERVICE_STATUS="offline"
 if [[ "$TOKEN_LIVE_STATE" == "valid" ]]; then
   SERVICE_STATUS="online"
+elif [[ "$TOKEN_LIVE_STATE" == "forbidden" ]]; then
+  SERVICE_STATUS="forbidden"
 elif [[ "$TOKEN_LIVE_STATE" == "missing" || "$TOKEN_LIVE_STATE" == "invalid" || "$AUTH_STATE" == "missing" ]]; then
   SERVICE_STATUS="unauthorized"
 fi
@@ -371,6 +378,8 @@ else
   [[ "$HAS_ENV_TOKEN" != "true" && "$KEYCHAIN_TOKEN" == "true" ]] && AUTH_KV="keychain"
   if [[ "$TOKEN_LIVE_STATE" == "invalid" ]]; then
     AUTH_KV="${AUTH_KV}:invalid"
+  elif [[ "$TOKEN_LIVE_STATE" == "forbidden" ]]; then
+    AUTH_KV="${AUTH_KV}:forbidden"
   elif [[ "$TOKEN_PERMISSION_STATE" == "read_only" ]]; then
     AUTH_KV="${AUTH_KV}:read_only"
   elif [[ "$TOKEN_LIVE_STATE" == "valid" && "$TOKEN_PERMISSION_STATE" == "write_capable" ]]; then

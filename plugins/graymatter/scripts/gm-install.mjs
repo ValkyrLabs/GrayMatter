@@ -125,7 +125,8 @@ async function main() {
       thor_state = await authState(thor_token, thor_connection.apiBase, thor_connection);
     }
     thor_stage('authenticating');
-    if (thor_state === 'missing' || thor_state === 'invalid') throw new Error('GrayMatter could not verify the saved session.');
+    if (thor_state === 'forbidden') throw new Error('GrayMatter denied access to this account (HTTP 403). Check its existing permissions.');
+    if (thor_state !== 'valid') throw new Error('GrayMatter could not verify the saved session. Check service availability and retry.');
   } else {
     thor_stage('authenticating');
   }

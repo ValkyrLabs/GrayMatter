@@ -1,0 +1,62 @@
+{
+  "preflight": {
+    "tasks": 18,
+    "positive": 18,
+    "negatives": 0,
+    "recallAt3": 18,
+    "supportedFirst": 16,
+    "taskSuccess": 16,
+    "correctAbstentions": 0,
+    "stale": 0,
+    "duplicates": 0,
+    "failures": [
+      "patches",
+      "limits"
+    ]
+  },
+  "lexical": {
+    "tasks": 21,
+    "positive": 18,
+    "negatives": 3,
+    "recallAt3": 18,
+    "supportedFirst": 16,
+    "taskSuccess": 18,
+    "correctAbstentions": 2,
+    "stale": 0,
+    "duplicates": 0,
+    "failures": [
+      "patches",
+      "limits",
+      "absent-codec"
+    ]
+  },
+  "validation": {
+    "tasks": 8,
+    "positive": 7,
+    "negatives": 1,
+    "recallAt3": 7,
+    "supportedFirst": 6,
+    "taskSuccess": 6,
+    "correctAbstentions": 0,
+    "stale": 0,
+    "duplicates": 0,
+    "failures": [
+      "protocol",
+      "unrelated"
+    ]
+  },
+  "fresh": {
+    "tasks": 10,
+    "positive": 8,
+    "negatives": 2,
+    "recallAt3": 8,
+    "supportedFirst": 8,
+    "taskSuccess": 9,
+    "correctAbstentions": 1,
+    "stale": 0,
+    "duplicates": 0,
+    "failures": [
+      "absent-backup"
+    ]
+  }
+}

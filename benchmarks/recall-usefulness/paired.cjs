@@ -310,6 +310,16 @@ function endpoint(root, entries) {
         return Response.json([]); // isolate the lexical fallback from embedding quality
       }
       assert.equal(init.method, 'GET');
+      if (path.pathname === '/v1/MemoryEntry/invariants') {
+        assert.equal(path.searchParams.get('workspace'), 'GrayMatter');
+        assert.equal(path.searchParams.get('sourceChannel'), 'codex:workspace:GrayMatter');
+        assert.equal(path.searchParams.get('page'), '0');
+        assert.equal(path.searchParams.get('size'), '100');
+        // The scoped API excludes inactive rows before returning the page.
+        const content = entries.filter((e) => e.status !== 'expired');
+        assert.ok(content.length <= 100);
+        return Response.json({ content, page: 0, size: 100, nextPage: null });
+      }
       assert.equal(path.pathname, '/v1/MemoryEntry');
       return Response.json(path.searchParams.get('page') === '0' ? entries : []);
     },
@@ -346,6 +356,8 @@ function endpoint(root, entries) {
     const result = JSON.parse(wire);
     assert.equal(result.coverage.complete, true);
     if (preflight) {
+      if (root === candidate && process.env.GRAYMATTER_INVARIANT_READER === 'scoped')
+        assert.equal(result.coverage.reader, 'invariants');
       assert.equal(result.readyToProceed, false);
       assert.equal(result.matchingInvariants, result.entries.length + result.omittedInvariants);
     }

@@ -255,15 +255,186 @@ function rankMemoryEntries(entries, query, preflight = false) {
   return preflight ? unique.concat(repeated) : unique;
 }
 
-module.exports = { scanMemoryEntries, entriesOf, isActiveMemory, activeWindow, rankMemoryEntries };
+// Choose once per preflight. Hosts without the scoped contract keep their
+// existing list route. A failed request never triggers another paid scan.
+function useInvariantPages(connection, mode = process.env.GRAYMATTER_INVARIANT_READER || 'auto') {
+  if (!['auto', 'scoped', 'legacy'].includes(mode)) throw new Error('Invalid GRAYMATTER_INVARIANT_READER mode');
+  if (connection.profileMode === 'blend' || connection.lightPassword || connection.lightMode) return false;
+  return mode === 'scoped' || (mode === 'auto' && connection.apiBase === 'https://api-0.valkyrlabs.com/v1');
+}
+
+async function scanInvariantPages(fetchPage, { workspace, sourceChannel, maxPages = 100, maxMs = 60000, statusReady = true }) {
+  const size = 100;
+  if (typeof workspace !== 'string' || !workspace.trim() || typeof sourceChannel !== 'string' || !sourceChannel.trim()
+      || !Number.isInteger(maxPages) || maxPages < 1 || maxPages > 1000
+      || !Number.isFinite(maxMs) || maxMs < 1 || maxMs > 300000) {
+    throw new Error('Invalid invariant scope or scan budget');
+  }
+  const start = Date.now();
+  const coverage = {
+    reader: 'invariants', complete: false, pages: 0, requestedPages: 0, scanned: 0, duplicates: 0,
+    pageSize: size, maxPages, concurrency: 1, requestedType: 'decision', reason: 'page_budget',
+    consistency: 'best_effort_paginated_read',
+  };
+  const entries = new Map();
+  let page = 0;
+  if (!statusReady) coverage.reason = 'status_unavailable';
+  while (statusReady && coverage.requestedPages < maxPages) {
+    if (Date.now() - start >= maxMs) {
+      coverage.reason = 'time_budget';
+      break;
+    }
+    const params = new URLSearchParams({ workspace, sourceChannel, page: String(page), size: String(size) });
+    let phase = 'page_request';
+    try {
+      coverage.requestedPages++;
+      const result = await fetchPage('MemoryEntry/invariants?' + params);
+      phase = 'page_response';
+      if (!result || result.page !== page || result.size !== size
+          || !Array.isArray(result.content) || result.content.length > size) {
+        throw new Error('Invalid invariant page');
+      }
+      const next = result.nextPage;
+      if (next != null && (!Number.isSafeInteger(next) || next <= page || (next + 1) * size > 2147483647)) {
+        throw new Error('Invalid invariant continuation');
+      }
+      for (const entry of result.content) {
+        if (typeof entry?.id !== 'string' || !entry.id.trim() || entry.id !== entry.id.trim()
+            || entry.type !== 'decision' || typeof entry.text !== 'string'
+            || (entry.sourceChannel != null && typeof entry.sourceChannel !== 'string')
+            || (entry.tags != null && (!Array.isArray(entry.tags) || !entry.tags.every(tag => typeof tag === 'string')))) {
+          throw new Error('Invalid invariant record');
+        }
+        if (!matchesInvariant(entry, sourceChannel, workspace.toLowerCase())) {
+          throw new Error('Unexpected invariant scope or lifecycle');
+        }
+        if (entries.has(entry.id)) {
+          coverage.duplicates++;
+          throw new Error('Duplicate invariant record');
+        }
+        entries.set(entry.id, entry);
+      }
+      coverage.pages++;
+      coverage.scanned = entries.size;
+      // ACL and lifecycle filtering can empty a nonterminal window.
+      if (next == null) {
+        coverage.complete = true;
+        coverage.reason = 'end_of_list';
+        break;
+      }
+      page = next;
+    } catch (error) {
+      if ([401, 402, 403].includes(error?.status)) throw error;
+      coverage.reason = [404, 405].includes(error?.status) ? 'reader_unavailable' : 'page_failed';
+      coverage.failure = pageFailure(error, page, phase);
+      break;
+    }
+  }
+  coverage.durationMs = Date.now() - start;
+  // Discard a broken prefix. The remaining pages could change lifecycle or ranking.
+  return { entries: coverage.complete ? [...entries.values()] : [], coverage };
+}
+
+// Normalize legacy tags for eligibility, leaving evidence and ranking inputs intact.
+function matchesInvariant(entry, sourceChannel, workspaceLower) {
+  return isActiveMemory({ ...entry, tags: tagNames(entry) })
+    && sourceMatchesInvariantScope(entry, sourceChannel, workspaceLower)
+    && isBindingInvariantEntry(entry);
+}
+
+function filterInvariantEntries({ entries, coverage }, { sourceChannel, workspace, taskTerms }) {
+  const workspaceLower = workspace.toLowerCase();
+  // The scoped reader already verified every row before accepting each page.
+  const eligible = coverage.reader === 'invariants' ? entries
+    : entries.filter(entry => matchesInvariant(entry, sourceChannel, workspaceLower));
+  return rankMemoryEntries(eligible, taskTerms.join(' '), true);
+}
+
+function sourceMatchesInvariantScope(entry, sourceChannel, workspaceLower) {
+  const tags = tagNames(entry);
+  const searchable = invariantSearchableText(entry);
+  return entry.sourceChannel === sourceChannel
+    || entry.sourceChannel === 'codex:workspace:GrayMatter'
+    || tags.includes(workspaceLower)
+    || searchable.includes(workspaceLower);
+}
+
+function isBindingInvariantEntry(entry) {
+  if (entry.type !== 'decision') {
+    return false;
+  }
+  const tags = tagNames(entry);
+  const searchable = invariantSearchableText(entry);
+  return [
+    'invariant',
+    'agent-policy',
+    'mandatory-preflight',
+    'fail-closed',
+    'security',
+    'rbac',
+    'acl',
+    'generated-code',
+    'aspectj',
+    'vaix',
+    'vai',
+    'testing',
+    'thorapi',
+    'valkyrai',
+    'valoride',
+    'graymatter'
+  ].some((tag) => tags.includes(tag))
+    || searchable.includes('invariant')
+    || /^Rule:/u.test(String(entry.text || entry.content || ''));
+}
+
+function invariantSearchableText(entry) {
+  return [
+    entry.text,
+    entry.content,
+    entry.title,
+    entry.summary,
+    entry.description,
+    entry.sourceChannel,
+    typeof entry.metadata === 'string' ? entry.metadata : undefined,
+    tagNames(entry).join(' ')
+  ]
+    .filter((value) => value !== undefined && value !== null)
+    .map((value) => String(value))
+    .join(' ')
+    .toLowerCase();
+}
+
+function tagNames(entry) {
+  return (Array.isArray(entry.tags) ? entry.tags : [])
+    .map((tag) => {
+      if (typeof tag === 'string') return tag;
+      if (tag && typeof tag === 'object') return tag.name || tag.id || '';
+      return '';
+    })
+    .flatMap(tag => String(tag).split(','))
+    .map(tag => tag.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+module.exports = {
+  scanMemoryEntries, entriesOf, isActiveMemory, activeWindow, rankMemoryEntries,
+  useInvariantPages, scanInvariantPages, filterInvariantEntries,
+};
 
 if (require.main === module) {
   const { execFile } = require('node:child_process');
   const { promisify } = require('node:util');
   const thor_exec = promisify(execFile);
   const thor_path = require('node:path');
-  const thor_command = process.env.GRAYMATTER_API_COMMAND || thor_path.join(__dirname, '..', '..', 'scripts', 'graymatter_api.sh');
-  scanMemoryEntries(async thor_endpoint => {
+  const native = thor_path.join(__dirname, '..', '..', 'scripts', 'graymatter_api.sh');
+  const thor_command = process.env.GRAYMATTER_API_COMMAND || native;
+  const scoped = process.argv[2] === '--invariants' && useInvariantPages({
+    apiBase: (process.env.VALKYR_API_BASE || (thor_command === native ? 'https://api-0.valkyrlabs.com/v1' : '')).replace(/\/+$/, ''),
+    lightMode: process.env.GRAYMATTER_LIGHT_MODE === 'true',
+    profileMode: process.env.GRAYMATTER_PROFILE_MODE,
+  });
+  const scan = scoped ? scanInvariantPages : scanMemoryEntries;
+  scan(async thor_endpoint => {
     const thor_result = await thor_exec(thor_command, ['GET', `/${thor_endpoint}`], {
       encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 65000,
       env: { ...process.env, GRAYMATTER_SKIP_SELF_UPDATE: 'true', GRAYMATTER_SKIP_AUTO_REPLAY: 'true' }
@@ -273,7 +444,10 @@ if (require.main === module) {
     maxPages: Number(process.env.GRAYMATTER_SCAN_MAX_PAGES || 100),
     maxMs: Number(process.env.GRAYMATTER_SCAN_MAX_MS || 60000),
     concurrency: Number(process.env.GRAYMATTER_SCAN_CONCURRENCY || 4),
-    type: process.env.GRAYMATTER_SCAN_TYPE || undefined
+    type: process.env.GRAYMATTER_SCAN_TYPE || undefined,
+    workspace: process.argv[3],
+    sourceChannel: process.argv[4],
+    statusReady: process.argv[5] === 'ready',
   }).then(thor_result => process.stdout.write(`${JSON.stringify(thor_result)}\n`))
     .catch(() => { process.stderr.write('GrayMatter list scan failed; check authentication and API availability.\n'); process.exitCode = 1; });
 }

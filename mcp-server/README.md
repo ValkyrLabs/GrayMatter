@@ -197,14 +197,29 @@ the zero-based page, request/response phase, and one of `execution_deadline`,
 body, error message, URL, or credential is included. An incomplete scan or omitted
 invariant still makes `readyToProceed=false`; invariant text is not shortened.
 
-Decision scans keep at most four reads in flight and buffer at most two
+The native tool and `gm-invariant-preflight` select one reader before the
+first metered page. On API-0 the default is `GET /v1/MemoryEntry/invariants`
+with the resolved workspace, case-sensitive channel, page and size. Reads
+are sequential. Follow `nextPage` even after an empty ACL-filtered page.
+Missing or null continuation ends the scan. A page can debit a read credit.
+The result spans independent page reads with no snapshot guarantee.
+
+Set `GRAYMATTER_INVARIANT_READER=scoped` on another host that implements
+this endpoint. The default `auto` retains the original decision list on
+other hosts. `legacy` selects that list explicitly before starting. Lite
+and blended profiles keep their original routes. A failed scoped read has
+incomplete coverage and unknown counts, or returns an authorization error.
+There is no second scan or automatic downgrade. Test with synthetic data.
+
+Legacy decision scans keep at most four reads in flight and buffer at most two
 windows of pending and completed pages together. Pages are consumed in order.
 Each page can cost a read credit. The next group waits for data at the last
 position of the current group, so a slow terminal page cannot trigger an
 extra group. A short page slows prefetch until its window drains. Only an
 explicit end or an empty page completes a scan. Denials on any issued page
 take precedence.
-Simultaneous stdio preflights on the same authenticated connection can join
+Simultaneous stdio preflights for the same workspace and channel on the
+same authenticated connection can join
 during the status check. They rank separately. Once the scan starts, new
 requests must validate and read again. No completed results are cached.
 

@@ -10,7 +10,10 @@ const { Transform } = require('node:stream');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { URL } = require('node:url');
-const { scanMemoryEntries, entriesOf, isActiveMemory, activeWindow, rankMemoryEntries } = require('./lib/memory-scan.cjs');
+const {
+  scanMemoryEntries, entriesOf, isActiveMemory, activeWindow, rankMemoryEntries,
+  useInvariantPages, scanInvariantPages, filterInvariantEntries,
+} = require('./lib/memory-scan.cjs');
 const { contributionReport, CONTRIBUTION_INPUT_SCHEMA, READ_PURPOSES } = require('./lib/contribution-report.cjs');
 const publicContextCompile = require('./lib/public-context-compile.cjs');
 const modelContext = require('./lib/model-context.cjs');
@@ -4711,54 +4714,58 @@ function grayMatterStatusEndpoint(surface = 'memory_status') {
   }
 }
 
-// Only stdio reuses the same private RPC context. Share the decision list
-// between callers waiting on the same status request. Close admission before
-// the first list read, so a later request can never reuse a completed page.
+// Only private stdio callers can reuse the same context. Exact credential
+// equality binds both principal and organization, including opaque tokens.
+// Stop accepting joins before reading any page. No completed data is cached.
 const pendingPreflights = new WeakMap();
 
-function preflightDecisions(context) {
-  const prior = pendingPreflights.get(context);
-  if (prior && prior.token === context.token && prior.base === context.apiBase
-      && !context.rejectedToken && prior.revision === context.schemaRevision) {
-    return prior.promise;
-  }
-  const status = settle(() => apiRequest(context, 'GET', 'memory/status'));
-  const pending = { token: context.token, base: context.apiBase, revision: context.schemaRevision };
+function preflightDecisions(context, workspace, sourceChannel) {
+  const scoped = useInvariantPages(context);
+  const base = context.apiBase;
+  const key = JSON.stringify([base, context.tenantId, context.schemaRevision, scoped, workspace, sourceChannel]);
+  const share = ['single', 'legacy'].includes(context.profileMode)
+    && !context.requestScopedToken && !context.publicApp && !context.lightPassword;
+  const waiting = pendingPreflights.get(context) || new Map();
+  const prior = waiting.get(key);
+  if (share && prior && prior.token === context.token && !context.rejectedToken) return prior.promise;
+
+  const options = scoped ? { allowSchemaRefresh: false, forbidRedirect: true, boundApiBase: base } : {};
+  const status = settle(() => apiRequest(context, 'GET', 'memory/status', undefined, options));
+  const pending = { token: context.token };
   pending.promise = status.then(async statusResult => {
-    if (pendingPreflights.get(context) === pending) pendingPreflights.delete(context);
-    if (!statusResult.ok && [401, 403].includes(statusResult.error.status)) throw statusResult.error;
-    const statusReady = statusResult.ok && isPlainObject(statusResult.value)
-      && statusResult.value.ok !== false && statusResult.value.ready !== false;
-    const scan = await scanMemoryEntries(endpoint => apiRequest(context, 'GET', endpoint), { type: 'decision' });
+    if (waiting.get(key) === pending) waiting.delete(key);
+    if (!statusResult.ok && [401, 402, 403].includes(statusResult.error.status)) throw statusResult.error;
+    const state = statusResult.value;
+    const statusReady = statusResult.ok && isPlainObject(state)
+      && state.ok !== false && state.ready !== false && state.canRead !== false
+      && (!scoped || state.canRead === true || state.ready === true || state.ok === true);
+    const fetchPage = endpoint => apiRequest(context, 'GET', endpoint, undefined, options);
+    const scan = scoped || state?.canRead === false
+      ? await scanInvariantPages(fetchPage, { workspace, sourceChannel, statusReady })
+      : await scanMemoryEntries(fetchPage, { type: 'decision' });
     return { statusResult, statusReady, scan };
   });
-  // The stock launcher calls a single unnamed account "legacy". Both
-  // forms have one bound credential. Never join blended or unknown modes.
-  if (context.token && !context.rejectedToken && ['single', 'legacy'].includes(context.profileMode)
-      && !context.requestScopedToken && !context.publicApp && !context.lightPassword) {
-    pendingPreflights.set(context, pending);
+  if (share && context.token && !context.rejectedToken) {
+    waiting.set(key, pending);
+    pendingPreflights.set(context, waiting);
   }
   return pending.promise;
 }
 
 async function buildInvariantPreflight(context, args) {
+  assertNoPrincipalOverrides(args);
   const workspaceKey = firstNonEmptyString(args.workspaceKey, args.workspace, args.product, args.sourceChannel);
-  if (!workspaceKey) {
-    throw new Error('workspaceKey or sourceChannel is required');
+  const workspace = workspaceKey?.split(':').pop().trim();
+  if (!workspace || (args.sourceChannel != null && typeof args.sourceChannel !== 'string')) {
+    throw new Error('A workspace name or sourceChannel is required');
   }
-
-  const sourceChannel = args.sourceChannel || (workspaceKey.includes(':') ? workspaceKey : `codex:workspace:${workspaceKey}`);
-  const workspace = workspaceKey.includes(':') ? workspaceKey.split(':').pop() : workspaceKey;
+  const sourceChannel = args.sourceChannel?.trim() || (workspaceKey.includes(':') ? workspaceKey : `codex:workspace:${workspaceKey}`);
   const terms = normalizeInvariantTerms(args);
   const limit = clampInteger(args.limit, 5, 1, 1000);
 
-  const {statusResult, statusReady, scan} = await preflightDecisions(context);
-  const allMatches = filterInvariantEntries(scan.entries, {
-    sourceChannel,
-    workspace,
-    taskTerms: invariantTaskTerms(args),
-    limit: scan.entries.length
-  });
+  const { statusResult, statusReady, scan } = await preflightDecisions(context, workspace, sourceChannel);
+  const unknown = scan.coverage.reader === 'invariants' && !scan.coverage.complete;
+  const allMatches = filterInvariantEntries(scan, { sourceChannel, workspace, taskTerms: invariantTaskTerms(args) });
   const matches = allMatches.slice(0, limit);
 
   return {
@@ -4771,12 +4778,14 @@ async function buildInvariantPreflight(context, args) {
     count: matches.length,
     entries: matches,
     coverage: scan.coverage,
-    matchingInvariants: allMatches.length,
-    omittedInvariants: Math.max(0, allMatches.length - matches.length),
+    matchingInvariants: unknown ? null : allMatches.length,
+    omittedInvariants: unknown ? null : Math.max(0, allMatches.length - matches.length),
     readyToProceed: scan.coverage.complete && allMatches.length <= limit && statusReady,
     failClosed: true,
     memoryContract: PRIMARY_MEMORY_CONTRACT,
-    instruction: 'Check active decisions against current instructions. Incomplete coverage or omitted invariants require further review. Only explicit lifecycle metadata establishes supersession.'
+    instruction: unknown
+      ? 'Invariant retrieval is incomplete. Counts are unknown. Stop and review coverage before proceeding. Do not retry by scanning all decisions.'
+      : 'Check active decisions against current instructions. Incomplete coverage or omitted invariants require further review. Only explicit lifecycle metadata establishes supersession.'
   };
 }
 
@@ -4853,85 +4862,9 @@ function normalizeInvariantTerms(args) {
   ]);
 }
 
-function filterInvariantEntries(response, options) {
-  const entries = extractList(response);
-  const workspaceLower = String(options.workspace || '').toLowerCase();
-  const sourceChannel = String(options.sourceChannel || '');
-  const eligible = entries
-    .filter(isActiveMemory)
-    .filter(entry => sourceMatchesInvariantScope(entry, sourceChannel, workspaceLower))
-    .filter(isBindingInvariantEntry);
-  return rankMemoryEntries(eligible, options.taskTerms.join(' '), true).slice(0, options.limit);
-}
-
 function extractList(response) {
   try { return entriesOf(response).filter(isPlainObject); }
   catch { return []; }
-}
-
-function sourceMatchesInvariantScope(entry, sourceChannel, workspaceLower) {
-  const tags = tagNames(entry);
-  const searchable = invariantSearchableText(entry);
-  return entry.sourceChannel === sourceChannel
-    || entry.sourceChannel === 'codex:workspace:GrayMatter'
-    || tags.includes(workspaceLower)
-    || searchable.includes(workspaceLower);
-}
-
-function isBindingInvariantEntry(entry) {
-  if (entry.type !== 'decision') {
-    return false;
-  }
-  const tags = tagNames(entry);
-  const searchable = invariantSearchableText(entry);
-  return [
-    'invariant',
-    'agent-policy',
-    'mandatory-preflight',
-    'fail-closed',
-    'security',
-    'rbac',
-    'acl',
-    'generated-code',
-    'aspectj',
-    'vaix',
-    'vai',
-    'testing',
-    'thorapi',
-    'valkyrai',
-    'valoride',
-    'graymatter'
-  ].some((tag) => tags.includes(tag))
-    || searchable.includes('invariant')
-    || /^Rule:/u.test(String(entry.text || entry.content || ''));
-}
-
-function invariantSearchableText(entry) {
-  return [
-    entry.text,
-    entry.content,
-    entry.title,
-    entry.summary,
-    entry.description,
-    entry.sourceChannel,
-    typeof entry.metadata === 'string' ? entry.metadata : undefined,
-    tagNames(entry).join(' ')
-  ]
-    .filter((value) => value !== undefined && value !== null)
-    .map((value) => String(value))
-    .join(' ')
-    .toLowerCase();
-}
-
-function tagNames(entry) {
-  return (Array.isArray(entry.tags) ? entry.tags : [])
-    .map((tag) => {
-      if (typeof tag === 'string') return tag;
-      if (tag && typeof tag === 'object') return tag.name || tag.id || '';
-      return '';
-    })
-    .filter(Boolean)
-    .map((tag) => String(tag).toLowerCase());
 }
 
 async function settle(fn) {

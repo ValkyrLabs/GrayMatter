@@ -14,9 +14,9 @@ Examples:
   gm-invariant-preflight ValkyrAI signup acl thorapi aspectj
   gm-invariant-preflight codex:workspace:GrayMatter mandatory preflight --format json
 
-This command confirms GrayMatter status and performs a direct /MemoryEntry
-scan instead of relying only on semantic search. This is intentional:
-invariant enforcement must fail closed when vector search is stale, empty,
+This command confirms GrayMatter status and reads scoped decision pages
+on API-0. Each page can cost credits. Older hosts retain decision lists.
+Invariant enforcement must fail closed when vector search is stale, empty,
 credit-limited, or degraded.
 EOF
 }
@@ -75,6 +75,11 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GRAYMATTER_API_COMMAND="${GRAYMATTER_API_COMMAND:-${SCRIPT_DIR}/graymatter_api.sh}"
+if [[ "$GRAYMATTER_API_COMMAND" == "$SCRIPT_DIR/graymatter_api.sh" ]]; then
+  # Bind status and all pages to the same selected profile.
+  source "$SCRIPT_DIR/gm-profile-lib"
+  gm_profile_apply
+fi
 
 command -v jq >/dev/null 2>&1 || {
   echo "gm-invariant-preflight requires jq" >&2
@@ -90,22 +95,21 @@ STATUS_STATE="ready"
 # Preflight is a read. A failed first call must not trigger a second login,
 # automatic replay, or concurrent attempts to list the caller's records.
 export GRAYMATTER_SKIP_AUTH_REISSUE=true GRAYMATTER_SKIP_AUTO_REPLAY=true GRAYMATTER_SKIP_SELF_UPDATE=true
-if ! "$GRAYMATTER_API_COMMAND" GET /memory/status >"$STATUS_FILE" 2>/dev/null; then
+# A timed-out GET may already have incurred a page charge.
+export GRAYMATTER_HTTP_RETRIES=0
+if ! "$GRAYMATTER_API_COMMAND" GET /memory/status >"$STATUS_FILE" 2>/dev/null ||
+    ! jq -e 'type == "object" and .ok != false and .ready != false and .canRead != false and (.ok == true or .ready == true or .canRead == true)' "$STATUS_FILE" >/dev/null 2>&1; then
   echo "gm-invariant-preflight: memory status unavailable, no records scanned" >&2
   if [[ "$FORMAT" == "json" ]]; then
-    jq -n '{status:{state:"unavailable"},readyToProceed:false,failClosed:true,coverage:{complete:false,pages:0,scanned:0,reason:"status_unavailable"}}'
+    jq -n '{status:{state:"unavailable"},readyToProceed:false,failClosed:true,matchingInvariants:null,omittedInvariants:null,coverage:{complete:false,pages:0,requestedPages:0,scanned:0,reason:"status_unavailable"}}'
   fi
   exit 2
 fi
-if ! jq -e 'type == "object" and .ok != false and .ready != false' "$STATUS_FILE" >/dev/null 2>&1; then
-  STATUS_STATE="degraded"
-  printf '{"status":"unavailable"}\n' >"$STATUS_FILE"
-fi
 
-# The binding predicate below accepts decision records only. Ask the canonical
-# list API for that same class before pagination; coverage/security checks stay intact.
+# Select a single reader before the first metered page.
 GRAYMATTER_API_COMMAND="$GRAYMATTER_API_COMMAND" GRAYMATTER_SCAN_TYPE=decision \
-  node "$SCRIPT_DIR/../mcp-server/lib/memory-scan.cjs" >"$RESPONSE_FILE"
+  node "$SCRIPT_DIR/../mcp-server/lib/memory-scan.cjs" --invariants \
+    "$WORKSPACE_NAME" "$SOURCE_CHANNEL" "$STATUS_STATE" >"$RESPONSE_FILE"
 COVERAGE="$(jq -c .coverage "$RESPONSE_FILE")"
 
 TERMS_JSON="$(
@@ -160,80 +164,14 @@ MEMORY_CONTRACT_JSON='{
 }'
 
 FILTERED="$(
-  jq -c \
-    --arg source "$SOURCE_CHANNEL" \
-    --arg workspace "$WORKSPACE_NAME" '
-      def entries:
-        if type == "array" then .
-        elif (.content? | type) == "array" then .content
-        elif (.items? | type) == "array" then .items
-        elif (.data? | type) == "array" then .data
-        elif (.results? | type) == "array" then .results
-        elif (.records? | type) == "array" then .records
-        elif (.entries? | type) == "array" then .entries
-        else []
-        end;
-      def tag_names:
-        (.tags // [])
-        | map(if type == "object" then (.name // .id // "") else tostring end)
-        | map(ascii_downcase);
-      def searchable:
-        [
-          .text?,
-          .content?,
-          .title?,
-          .summary?,
-          .description?,
-          .sourceChannel?,
-          (.metadata? | if type == "string" then . else empty end),
-          (.tags // [] | map(if type == "object" then (.name // "") else tostring end) | join(" "))
-        ]
-        | map(select(. != null) | tostring)
-        | join(" ")
-        | ascii_downcase;
-      def invariant_tags:
-        [
-          "invariant",
-          "agent-policy",
-          "mandatory-preflight",
-          "fail-closed",
-          "security",
-          "rbac",
-          "acl",
-          "generated-code",
-          "aspectj",
-          "vaix",
-          "vai",
-          "testing",
-          "thorapi",
-          "valkyrai",
-          "valoride",
-          "graymatter"
-        ];
-      def source_match:
-        (.sourceChannel == $source)
-        or (.sourceChannel == "codex:workspace:GrayMatter")
-        or (tag_names | index($workspace | ascii_downcase) != null)
-        or (searchable | contains($workspace | ascii_downcase));
-      def invariant_match:
-        (.type == "decision")
-        and (.trashed != true)
-        and (.supersededByRef == null)
-        and ((.status // "" | ascii_downcase) as $status | ["superseded","retracted","archived","obsolete"] | index($status) == null)
-        and (tag_names | all(. != "superseded" and . != "retracted" and . != "obsolete" and . != "status:superseded" and . != "status:retracted"))
-        and (
-          (tag_names as $tags | any(invariant_tags[]; . as $tag | ($tags | index($tag) != null)))
-          or (searchable | contains("invariant"))
-          or ((.text // .content // "") | test("^Rule:"))
-        );
-      entries | map(select(source_match and invariant_match))
-    ' "$RESPONSE_FILE" |
-    node -e '
-      const {rankMemoryEntries, isActiveMemory} = require(process.argv[1]);
-      const rows = JSON.parse(require("node:fs").readFileSync(0,"utf8"));
-      const query = JSON.parse(process.argv[2]).join(" ");
-      process.stdout.write(JSON.stringify(rankMemoryEntries(rows.filter(isActiveMemory), query, true)));
-    ' "$SCRIPT_DIR/../mcp-server/lib/memory-scan.cjs" "$THOR_TASK_TERMS_JSON"
+  node -e '
+    const {filterInvariantEntries} = require(process.argv[1]);
+    const scan = JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+    process.stdout.write(JSON.stringify(filterInvariantEntries(scan, {
+      taskTerms: JSON.parse(process.argv[2]), workspace: process.argv[3], sourceChannel: process.argv[4]
+    })));
+  ' "$SCRIPT_DIR/../mcp-server/lib/memory-scan.cjs" "$THOR_TASK_TERMS_JSON" \
+    "$WORKSPACE_NAME" "$SOURCE_CHANNEL" <"$RESPONSE_FILE"
 )"
 MATCHING_INVARIANTS="$(jq length <<<"$FILTERED")"
 FILTERED="$(jq -c --argjson limit "$LIMIT" '.[:$limit]' <<<"$FILTERED")"
@@ -266,8 +204,8 @@ if [[ "$FORMAT" == "json" ]]; then
       count:($entries|length),
       entries:$entries,
       coverage:$coverage,
-      matchingInvariants:$matching,
-      omittedInvariants:($matching - ($entries|length)),
+      matchingInvariants:(if $coverage.complete then $matching else null end),
+      omittedInvariants:(if $coverage.complete then $matching - ($entries|length) else null end),
       readyToProceed:$ready,
       failClosed:true,
       memoryContract:$memoryContract,
@@ -296,9 +234,9 @@ jq -nr \
     "durableMemoryMode=" + $memoryContract.durableMemoryMode,
     "sourceOfTruth=" + $memoryContract.sourceOfTruth,
     "localFallbackPolicy=" + $memoryContract.localFallbackPolicy,
-    "matches=" + (($entries | length) | tostring),
+    "matches=" + (if $coverage.complete then ($entries | length | tostring) else "unknown" end),
     "coverage=" + ($coverage | tojson),
-    "omittedInvariants=" + (($matching - ($entries | length)) | tostring),
+    "omittedInvariants=" + (if $coverage.complete then (($matching - ($entries | length)) | tostring) else "unknown" end),
     "readyToProceed=" + ($ready | tostring),
     (
       $entries[]
@@ -308,7 +246,7 @@ jq -nr \
     )
   '
 
-if [[ "$(jq 'length' <<<"$FILTERED")" -eq 0 ]]; then
+if [[ "$(jq -r .complete <<<"$COVERAGE")" == true && "$(jq 'length' <<<"$FILTERED")" -eq 0 ]]; then
   echo "No binding invariants were found by direct scan. Agents must not treat this as proof that no invariant exists if the user or known IDs indicate otherwise." >&2
 fi
 [[ "$READY_TO_PROCEED" == true ]] || exit 2

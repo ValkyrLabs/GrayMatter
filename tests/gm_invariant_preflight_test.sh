@@ -138,4 +138,48 @@ set -e
 [[ "$thor_status" == 2 ]]
 jq -e '.count == 20 and .omittedInvariants == 280 and .readyToProceed == false' "$out" >/dev/null
 
+cat >"$fake_api" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == GET ]]
+printf '%s\n' "$2" >>"$FIXTURE_LOG"
+[[ "${GRAYMATTER_HTTP_RETRIES:-}" == 0 && "${GRAYMATTER_SKIP_AUTH_REISSUE:-}" == true ]]
+case "$2" in
+  /memory/status) printf '{"canRead":%s}\n' "${FIXTURE_ALLOWED:-true}" ;;
+  '/MemoryEntry/invariants?workspace=Widget&sourceChannel=team%3AWidget&page=0&size=100')
+    echo '{"page":0,"size":100,"content":[],"nextPage":1}' ;;
+  '/MemoryEntry/invariants?workspace=Widget&sourceChannel=team%3AWidget&page=1&size=100')
+    if [[ "${FIXTURE_FAILED:-}" == true ]]; then exit 1; fi
+    echo '{"page":1,"size":100,"content":[{"id":"x","type":"decision","sourceChannel":"team:Widget","tags":[" plan, RBaC "],"text":"Preserve attribution","sourceMessageId":"fixture"}]}' ;;
+  *) exit 64 ;;
+esac
+SH
+chmod +x "$fake_api"
+export FIXTURE_LOG="$TMP_DIR/requests"
+for root in "$ROOT_DIR" "$ROOT_DIR/plugins/graymatter"; do
+  : >"$FIXTURE_LOG"
+  GRAYMATTER_API_COMMAND="$fake_api" VALKYR_API_BASE=https://api-0.valkyrlabs.com/v1 \
+    "$root/scripts/gm-invariant-preflight" team:Widget --format json >"$out"
+  jq -e '.readyToProceed and .entries[0].sourceMessageId == "fixture" and .coverage.pages == 2' "$out" >/dev/null
+  [[ "$(wc -l <"$FIXTURE_LOG")" -eq 3 ]]
+  : >"$FIXTURE_LOG"
+  set +e
+  FIXTURE_FAILED=true GRAYMATTER_API_COMMAND="$fake_api" GRAYMATTER_INVARIANT_READER=scoped \
+    "$root/scripts/gm-invariant-preflight" team:Widget --format json >"$out" 2>"$err"
+  thor_status=$?
+  set -e
+  [[ "$thor_status" -eq 2 && "$(wc -l <"$FIXTURE_LOG")" -eq 3 ]]
+  jq -e '.readyToProceed == false and .coverage.complete == false and .matchingInvariants == null and .omittedInvariants == null' "$out" >/dev/null
+  for reader in scoped legacy; do
+    : >"$FIXTURE_LOG"
+    set +e
+    FIXTURE_ALLOWED=false GRAYMATTER_API_COMMAND="$fake_api" GRAYMATTER_INVARIANT_READER="$reader" \
+      "$root/scripts/gm-invariant-preflight" team:Widget --format json >"$out" 2>"$err"
+    thor_status=$?
+    set -e
+    [[ "$thor_status" -eq 2 && "$(cat "$FIXTURE_LOG")" == /memory/status ]]
+    jq -e '.readyToProceed == false and .coverage.requestedPages == 0 and .matchingInvariants == null' "$out" >/dev/null
+  done
+done
+
 echo "gm_invariant_preflight_test: PASS"

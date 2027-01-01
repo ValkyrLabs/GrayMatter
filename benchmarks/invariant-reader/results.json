@@ -1,0 +1,59 @@
+{
+  "node": "v26.5.0",
+  "warmups": 2,
+  "trials": 24,
+  "allIds": 858,
+  "omittedAtFive": 853,
+  "rankedEvidenceSHA256": "1e1a9a84185c7d53bcbf153a0ad7a905ada3c25cdeada7b39617e9efc2f40bc2",
+  "emptyFirstPages": 10,
+  "simultaneousPages": 9,
+  "deniedAfterFirst": true,
+  "unsupportedNoRetry": true,
+  "olderHostParity": true,
+  "arms": [
+    {
+      "index": "8136c6a205f71480b6078923a52b5c7d99a1c0866d3d9e635cb66376e5ea446d",
+      "scanner": "fd95cc710068358134a76002e421fdb7645c97931cfdc072ee5a6cb41e950911",
+      "coldTotalMs": {
+        "n": 24,
+        "p50": 118.78,
+        "p95": 124.03
+      },
+      "firstCallMs": {
+        "n": 24,
+        "p50": 49.02,
+        "p95": 50.89
+      },
+      "repeatCallMs": {
+        "n": 24,
+        "p50": 22.67,
+        "p95": 24.33
+      },
+      "pageGETs": 32,
+      "statusGETs": 1,
+      "responseBodyBytes": 2001660
+    },
+    {
+      "index": "d89689edc44872f3861d0debaef52853c2c622848e47b631848906488ec354bd",
+      "scanner": "f9e545e8a88c6b79c992b2f64e940cde7deed80d53780f1dcded3a96ec26f578",
+      "coldTotalMs": {
+        "n": 24,
+        "p50": 115.57,
+        "p95": 117.98
+      },
+      "firstCallMs": {
+        "n": 24,
+        "p50": 46.49,
+        "p95": 48.38
+      },
+      "repeatCallMs": {
+        "n": 24,
+        "p50": 21.98,
+        "p95": 22.54
+      },
+      "pageGETs": 9,
+      "statusGETs": 1,
+      "responseBodyBytes": 247670
+    }
+  ]
+}

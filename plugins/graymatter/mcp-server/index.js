@@ -1377,7 +1377,7 @@ const PUBLIC_TOOL_USAGE_GUIDANCE = 'For memory_search, call before asking the us
 // The shared contract uses the same inputs/implementation on every surface.
 tools.push(...apiContent.descriptors.map(defineTool));
 const hostedApiContentTools = apiContent.descriptors.map(tool => definePublicTool({ ...tool, scopes: [] }));
-const publicTools = [
+const publicTools = Object.freeze([
   definePublicTool({
     name: 'memory_search',
     title: 'Search GrayMatter memory',
@@ -1578,7 +1578,21 @@ const publicTools = [
     invoking: 'Reading retrieval receipt',
     invoked: 'Retrieval receipt ready'
   })
-];
+]);
+
+function selectHostedToolSet(options) {
+  // Discovery and dispatch share this per-server selection. A native descriptor
+  // with no reviewed OAuth scope must never become a public default.
+  for (const tool of publicTools) {
+    const scheme = tool.securitySchemes?.[0];
+    if (apiContent.names.has(tool.name) || scheme?.type !== 'oauth2' || !scheme.scopes?.length) {
+      throw new Error('Invalid public GrayMatter tool contract: ' + tool.name);
+    }
+  }
+  return options.enableHostedApiContent === true
+    ? Object.freeze([...publicTools, ...hostedApiContentTools])
+    : publicTools;
+}
 
 function createGrayMatterMcpServer(options = {}) {
   const apiBase = withoutTrailingSlash(options.apiBase || process.env.VALKYR_API_BASE || DEFAULT_API_BASE);
@@ -1615,11 +1629,7 @@ function createGrayMatterMcpServer(options = {}) {
   const lightUsername = options.lightUsername || process.env.GRAYMATTER_LIGHT_USERNAME || 'admin';
   const lightPassword = options.lightPassword || process.env.GRAYMATTER_LIGHT_PASSWORD || '';
   const security = { deploymentMode, allowedOrigins, allowUnsafeHeaderToken, publicApp };
-  // Do not publish unreviewed business-record tools through the default hosted
-  // catalog. Explicit staging tests can exercise the shared implementation.
-  const selectedTools = publicApp
-    ? options.enableHostedApiContent === true ? [...publicTools, ...hostedApiContentTools] : publicTools
-    : selectPrivateToolSet(options);
+  const selectedTools = publicApp ? selectHostedToolSet(options) : selectPrivateToolSet(options);
 
   if (publicApp && !oauthIssuer) {
     throw new Error('GRAYMATTER_OAUTH_ISSUER is required when GRAYMATTER_PUBLIC_APP=true.');

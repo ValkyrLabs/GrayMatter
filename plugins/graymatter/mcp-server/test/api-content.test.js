@@ -73,7 +73,7 @@ async function native(t, apiBase, token, root = path.resolve(__dirname, '../..')
     pending.set(id, { resolve, timeout }); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
 }
 
-test('the same versioned API capability is discovered on hosted HTTP and both native launchers', async t => {
+test('the explicit hosted preview and both native launchers discover the same versioned record tools', async t => {
   const f = await fixture(t);
   const listed = await fetch(f.hosted + '/graymatter/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then(r => r.json());
   for (const root of [path.resolve(__dirname, '../..'), path.resolve(__dirname, '../../plugins/graymatter')].filter(root => existsSync(path.join(root, 'scripts/gm-mcp-launcher.mjs')))) {
@@ -90,12 +90,25 @@ test('the default public package neither advertises nor executes the staging rec
   const listed = await fetch(f.hosted + '/graymatter/mcp', { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then(res => res.json());
   assert.deepEqual(listed.result.tools.map(tool => tool.name), publicTools.map(tool => tool.name));
-  const result = await f.publicCall('api_record_create', { entityType: 'Workflow', body: { name: 'Not a public tool' } });
+  for (const [name, args] of [
+    ['api_content_read', { path: 'content/custom' }],
+    ['api_record_create', { entityType: 'Workflow', body: { name: 'Not a public tool' } }],
+    ['api_record_update', { entityType: 'Workflow', id: 'fixture-draft-1', method: 'PATCH', body: { name: 'Draft' } }]
+  ]) {
+    const result = await f.publicCall(name, args);
+    assert.equal(result.body.result.structuredContent.error.code, 'TOOL_NOT_FOUND');
+  }
+  assert.equal(f.events.length, 0);
+});
+
+test('a string flag never enables the hosted record preview', async t => {
+  const f = await fixture(t, { hostedPreview: 'true' });
+  const result = await f.publicCall('api_content_read', { path: 'content/custom' });
   assert.equal(result.body.result.structuredContent.error.code, 'TOOL_NOT_FOUND');
   assert.equal(f.events.length, 0);
 });
 
-test('ordinary hosted account creates, inspects, explicitly updates and reads back a draft fixture', async t => {
+test('an ordinary account in the hosted preview creates, inspects, explicitly updates and reads back a draft fixture', async t => {
   const f = await fixture(t);
   const call = async (name, args) => { const r = await f.publicCall(name, args); assert.equal(r.status, 200); assert.equal(r.body.result.structuredContent.ok, true, JSON.stringify(r.body)); return r.body.result.structuredContent.data; };
   const created = await call('api_record_create', { entityType: 'Workflow', body: { name: 'Synthetic draft', status: 'DRAFT' } });

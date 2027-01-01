@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Pick up a renewed session for the same account, and preserve the connection when access is denied.
+- Keep uncertain memory writes from being sent twice.
+- Improve workspace rule ranking and show when coverage is incomplete.
+
 ## 0.1.3
 
 - Ship the complete portable MCP runtime, including its version and API catalog.

@@ -2,7 +2,7 @@
   "name": "graymatter-memory",
   "displayName": "Valkyr GrayMatter",
   "description": "Durable memory and context for VS Code agents. Hosted GrayMatter by default, or local Lite without signup.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "ValkyrLabsInc",
   "author": "Valkyr Labs Inc.",
   "license": "AGPL-3.0-only",

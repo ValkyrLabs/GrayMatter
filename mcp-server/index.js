@@ -4732,7 +4732,9 @@ function preflightDecisions(context) {
     const scan = await scanMemoryEntries(endpoint => apiRequest(context, 'GET', endpoint), { type: 'decision' });
     return { statusResult, statusReady, scan };
   });
-  if (context.token && !context.rejectedToken && context.profileMode === 'single'
+  // The stock launcher calls a single unnamed account "legacy". Both
+  // forms have one bound credential. Never join blended or unknown modes.
+  if (context.token && !context.rejectedToken && ['single', 'legacy'].includes(context.profileMode)
       && !context.requestScopedToken && !context.publicApp && !context.lightPassword) {
     pendingPreflights.set(context, pending);
   }

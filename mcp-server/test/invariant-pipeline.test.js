@@ -324,6 +324,78 @@ test('pending authorization and denials never cross native transports or survive
   assert.equal(pages, 0);
 });
 
+test('the stock stdio launcher shares concurrent preflights without a named profile', { timeout: 15000 }, async (t) => {
+  const { spawn } = require('node:child_process');
+  const fs = require('node:fs');
+  const http = require('node:http');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'gm-launch-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let statuses = 0;
+  const pages = [];
+  const api = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (req.method !== 'GET' || req.headers.authorization !== 'Bearer fixture-only') {
+      res.writeHead(403);
+      return res.end('{}');
+    }
+    res.setHeader('content-type', 'application/json');
+    if (url.pathname === '/v1/memory/status') {
+      statuses++;
+      return setTimeout(() => res.end('{"ready":true}'), 25);
+    }
+    if (url.pathname !== '/v1/MemoryEntry') {
+      res.writeHead(404);
+      return res.end('{}');
+    }
+    const page = pageNo(req.url);
+    pages.push(page);
+    res.end(JSON.stringify(page ? [] : [{
+      id: 'rule', type: 'decision', tags: ['invariant'], sourceChannel: 'codex:workspace:GrayMatter',
+      text: 'Keep the queue ordered.',
+    }]));
+  });
+  await new Promise((resolve, reject) => api.once('error', reject).listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    api.closeAllConnections();
+    api.close();
+  });
+  const cwd = path.resolve(__dirname, '../..');
+  const { command, args } = JSON.parse(fs.readFileSync(path.join(cwd, '.mcp.json'))).mcpServers.graymatter;
+  assert.equal(command, 'node');
+  const child = spawn(process.execPath, args, {
+    cwd,
+    env: {
+      HOME: dir, TMPDIR: dir, PATH: dir,
+      GRAYMATTER_PROFILES_FILE: path.join(dir, 'profiles.json'),
+      VALKYR_API_BASE: 'http://127.0.0.1:' + api.address().port + '/v1',
+      VALKYR_AUTH_TOKEN: 'fixture-only',
+    },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  t.after(() => {
+    child.stdin.end();
+    if (child.exitCode === null) child.kill();
+  });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const request = (id) => JSON.stringify({
+    jsonrpc: '2.0', id, method: 'tools/call',
+    params: { name: 'graymatter_invariant_preflight', arguments: { workspaceKey: 'GrayMatter' } },
+  }) + '\n';
+  child.stdin.write(request(1) + request(2));
+  const replies = new Set();
+  for (let i = 0; i < 2; i++) {
+    const line = await lines.next();
+    assert.equal(line.done, false);
+    const message = JSON.parse(line.value);
+    replies.add(message.id);
+    assert.equal(content(message).entries[0].id, 'rule');
+  }
+  assert.deepEqual(replies, new Set([1, 2]));
+  assert.equal(statuses, 1);
+  assert.deepEqual(pages.sort(), [0, 1, 2, 3]);
+});
+
 test('a new caller cannot join an older scan after it started reading records', async (t) => {
   const inFlight = latch(),
     finish = latch();

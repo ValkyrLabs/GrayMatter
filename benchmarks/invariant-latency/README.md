@@ -23,13 +23,14 @@ version and source hashes in baseline and candidate order.
 
 | Trace | Baseline p50 | Candidate p50 | Baseline p95 | Candidate p95 |
 | --- | ---: | ---: | ---: | ---: |
-| First read | 424.23 | 373.43 | 432.59 | 382.33 |
-| Repeat read | 367.83 | 362.56 | 381.82 | 377.93 |
+| First read | 421.46 | 368.50 | 431.36 | 379.61 |
+| Repeat read | 362.81 | 357.50 | 387.89 | 367.56 |
 
 Both traces used 32 distinct page requests per call and at most four active
 reads. In a separate pair of simultaneous calls on one connection, total reads
 went from 64 to 32 and peak concurrency from eight to four. Only callers
-waiting on the same status check can join. A later call starts a fresh scan.
+waiting on the same status check can join. This applies to both a named
+profile and a single unnamed account. A later call starts a fresh scan.
 The observed repeat-read difference is small enough to be sensitive to noise.
 
 Live list requests can debit credits per page. Run this benchmark offline.

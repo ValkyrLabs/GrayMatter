@@ -4711,6 +4711,34 @@ function grayMatterStatusEndpoint(surface = 'memory_status') {
   }
 }
 
+// Only stdio reuses the same private RPC context. Share the decision list
+// between callers waiting on the same status request. Close admission before
+// the first list read, so a later request can never reuse a completed page.
+const pendingPreflights = new WeakMap();
+
+function preflightDecisions(context) {
+  const prior = pendingPreflights.get(context);
+  if (prior && prior.token === context.token && prior.base === context.apiBase
+      && !context.rejectedToken && prior.revision === context.schemaRevision) {
+    return prior.promise;
+  }
+  const status = settle(() => apiRequest(context, 'GET', 'memory/status'));
+  const pending = { token: context.token, base: context.apiBase, revision: context.schemaRevision };
+  pending.promise = status.then(async statusResult => {
+    if (pendingPreflights.get(context) === pending) pendingPreflights.delete(context);
+    if (!statusResult.ok && [401, 403].includes(statusResult.error.status)) throw statusResult.error;
+    const statusReady = statusResult.ok && isPlainObject(statusResult.value)
+      && statusResult.value.ok !== false && statusResult.value.ready !== false;
+    const scan = await scanMemoryEntries(endpoint => apiRequest(context, 'GET', endpoint), { type: 'decision' });
+    return { statusResult, statusReady, scan };
+  });
+  if (context.token && !context.rejectedToken && context.profileMode === 'single'
+      && !context.requestScopedToken && !context.publicApp && !context.lightPassword) {
+    pendingPreflights.set(context, pending);
+  }
+  return pending.promise;
+}
+
 async function buildInvariantPreflight(context, args) {
   const workspaceKey = firstNonEmptyString(args.workspaceKey, args.workspace, args.product, args.sourceChannel);
   if (!workspaceKey) {
@@ -4722,11 +4750,7 @@ async function buildInvariantPreflight(context, args) {
   const terms = normalizeInvariantTerms(args);
   const limit = clampInteger(args.limit, 5, 1, 1000);
 
-  const statusResult = await settle(() => apiRequest(context, 'GET', 'memory/status'));
-  if (!statusResult.ok && [401, 403].includes(statusResult.error.status)) throw statusResult.error;
-  const statusReady = statusResult.ok && isPlainObject(statusResult.value)
-    && statusResult.value.ok !== false && statusResult.value.ready !== false;
-  const scan = await scanMemoryEntries(endpoint => apiRequest(context, 'GET', endpoint), { type: 'decision' });
+  const {statusResult, statusReady, scan} = await preflightDecisions(context);
   const allMatches = filterInvariantEntries(scan.entries, {
     sourceChannel,
     workspace,

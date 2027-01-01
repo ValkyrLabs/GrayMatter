@@ -197,6 +197,14 @@ the zero-based page, request/response phase, and one of `execution_deadline`,
 body, error message, URL, or credential is included. An incomplete scan or omitted
 invariant still makes `readyToProceed=false`; invariant text is not shortened.
 
+Decision scans keep at most four reads in flight and buffer at most two
+windows of pending and completed pages together. Pages are consumed in order.
+A short page slows prefetch until its window drains. Only an explicit end or
+an empty page completes a scan. Denials on any issued page take precedence.
+Simultaneous stdio preflights on the same authenticated connection can join
+during the status check. They rank separately. Once the scan starts, new
+requests must validate and read again. No completed results are cached.
+
 Default agents receive `graymatter_remember`, `graymatter_recall`, `graymatter_omega_plan`, `graymatter_omega_query`, `graymatter_schema_inspect`, `graymatter_trajectory_inspect`, and `graymatter_forget`. The fine-grained retrieval-controller tools—keyword/vector search, graph expansion, chunk/target reads, ContextPage hydration, and outcome evaluation—require a verified retrieval controller or explicit developer mode. Set `GRAYMATTER_RETRIEVAL_CONTROLLER=true` only for a trusted retrieval-controller runtime, or `GRAYMATTER_DEVELOPER_MODE=true` for an intentional developer session; both modes retain api-0 RBAC and policy enforcement.
 
 | Portable tool | Backing API path | Governed behavior |

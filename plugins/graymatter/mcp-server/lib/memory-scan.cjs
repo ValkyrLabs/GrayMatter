@@ -33,40 +33,14 @@ async function scanMemoryEntries(thor_fetch, thor_options = {}) {
     reason: 'page_budget', consistency: 'best_effort_paginated_read',
     ...(thor_type ? { requestedType: thor_type, serverFilterHonored: true } : {})
   };
-  let thor_window = [];
-  for (let thor_page = 0; thor_page < thor_maxPages; thor_page += 1) {
-    if (thor_page % thor_concurrency === 0) {
-      if (Date.now() - thor_started >= thor_maxMs) {
-        thor_coverage.reason = 'time_budget';
-        break;
-      }
-      const thor_windowSize = Math.min(thor_concurrency, thor_maxPages - thor_page);
-      thor_coverage.requestedPages += thor_windowSize;
-      // Keep at most four read-only requests in flight, then consume in page
-      // order. Do not return rows speculatively fetched beyond the first end.
-      thor_window = await Promise.allSettled(Array.from({ length: thor_windowSize }, (_, thor_index) =>
-        Promise.resolve().then(() => thor_fetch(
-          `MemoryEntry?page=${thor_page + thor_index}&size=${thor_pageSize}&sort=id,asc${thor_filter}`))));
-      const thor_denial = thor_window.find(thor_result => thor_result.status === 'rejected'
-        && [401, 403].includes(thor_result.reason?.status));
-      if (thor_denial) throw thor_denial.reason;
-    }
-    let thor_payload;
-    let thor_batch;
-    let thor_failurePhase = 'page_request';
-    try {
-      const thor_result = thor_window[thor_page % thor_concurrency];
-      if (thor_result.status === 'rejected') throw thor_result.reason;
-      thor_payload = thor_result.value;
-      thor_failurePhase = 'page_response';
-      thor_batch = entriesOf(thor_payload);
-    } catch (thor_error) {
-      // Authentication/transport errors never silently become an empty result.
-      if (thor_page === 0 || [401, 403].includes(thor_error.status)) throw thor_error;
+  const deadline = thor_started + thor_maxMs;
+  for await (const result of orderedPages(thor_fetch, thor_filter, thor_coverage, deadline)) {
+    if (result.phase) {
       thor_coverage.reason = 'page_failed';
-      thor_coverage.failure = pageFailure(thor_error, thor_page, thor_failurePhase);
+      thor_coverage.failure = pageFailure(result.error, result.page, result.phase);
       break;
     }
+    const {payload: thor_payload, batch: thor_batch} = result;
     thor_coverage.pages += 1;
     if (thor_batch.length === 0) {
       thor_coverage.complete = true;
@@ -105,6 +79,75 @@ async function scanMemoryEntries(thor_fetch, thor_options = {}) {
   thor_coverage.scanned = thor_entries.size;
   thor_coverage.durationMs = Date.now() - thor_started;
   return { entries: [...thor_entries.values()], coverage: thor_coverage };
+}
+
+// Refill a slot as soon as a full decision page lands. Keep at most one
+// extra window of out-of-order results behind a straggler. Short pages can
+// mean a server-side cap, so drain that window before requesting more.
+async function* orderedPages(fetchPage, filter, coverage, deadline) {
+  const { concurrency, maxPages, pageSize } = coverage;
+  const pipeline = coverage.requestedType === 'decision';
+  const active = new Map(), ready = new Map();
+  let cursor = 0, stop = false, drain = false, denial;
+  let previousFull = false, probeTail = false;
+
+  async function read(page) {
+    let phase = 'page_request';
+    try {
+      const payload = await fetchPage(
+        `MemoryEntry?page=${page}&size=${pageSize}&sort=id,asc${filter}`);
+      phase = 'page_response';
+      const batch = entriesOf(payload);
+      if (!batch.length || payload.last === true || payload.hasNext === false) stop = true;
+      if (batch.length < pageSize) drain = true;
+      return { page, payload, batch };
+    } catch (error) {
+      stop = true;
+      if ([401, 403].includes(error?.status)) denial = error;
+      return { page, error, phase };
+    }
+  }
+
+  try {
+    while (cursor < maxPages) {
+      if (!active.size) drain = false;
+      if (!stop && !drain && (pipeline || !active.size)) {
+        if (Date.now() >= deadline) {
+          stop = true;
+          coverage.reason = 'time_budget';
+        } else {
+          // A full page followed by a short one often signals the tail.
+          // Verify it with a single read. Repeated short pages can instead
+          // mean the service caps page size, so resume the normal window.
+          const width = probeTail ? 1 : concurrency;
+          while (active.size < width && coverage.requestedPages < maxPages
+              && coverage.requestedPages < cursor + 2 * concurrency && !stop) {
+            const page = coverage.requestedPages++;
+            active.set(page, read(page));
+          }
+        }
+      }
+      if (!active.size) break;
+      const result = await Promise.race(active.values());
+      active.delete(result.page);
+      ready.set(result.page, result);
+      while (ready.has(cursor)) {
+        const next = ready.get(cursor);
+        ready.delete(cursor++);
+        // Throw here so a later denial in finally overrides a first-page
+        // transport error. A throw in the consumer would mask that denial.
+        if (next.phase && next.page === 0) throw next.error;
+        probeTail = pipeline && previousFull && next.batch?.length < pageSize;
+        previousFull = next.batch?.length === pageSize;
+        yield next;
+      }
+    }
+  } finally {
+    // An ACL denial on any issued request overrides even an earlier end
+    // marker, malformed response or partial result. Never leave reads running.
+    await Promise.all(active.values());
+    if (denial) throw denial;
+  }
 }
 
 function pageFailure(error, page, phase) {
